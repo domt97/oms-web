@@ -3,6 +3,7 @@ import { createShopDirectory } from '../adapters/catalog/shopDirectory';
 import { createAuthAdapter, createAuthChannel } from '../adapters/http/auth/authService';
 import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
 import { createInventoryAdapter } from '../adapters/http/inventory/inventoryService';
+import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
 import { createPresignedUploader } from '../adapters/http/s3/uploader';
 import {
@@ -55,6 +56,7 @@ export function createServices(config: AppConfig): Services {
     session,
     auth,
     memberships: createMembershipAdapter(http),
+    storeOrders: createStoreOrderAdapter(http),
     merchants,
     stores,
     products,

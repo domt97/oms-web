@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type De
 import { toAppError, type AppError } from '../../domain/errors';
 import type { Observable } from '../../ports';
 import { pagedView, type MorePages } from './keyset';
+import { createPoller, type Poller } from './poller';
 
 // Data hooks (ADR 0001). Swap for TanStack Query when caching/invalidation across pages is needed.
 
@@ -97,6 +98,49 @@ export function useKeyset<T>(load: (after?: string) => Promise<{ items: T[]; nex
     loadMore: () => void loadMore(),
     reload: answer.reload,
   };
+}
+
+export interface PollingState<T> {
+  data: T | undefined;
+  /** The last round failed. `data` is then the older answer, except after a 404. */
+  error: AppError | undefined;
+  refresh: () => void;
+}
+
+/**
+ * Loads again and again while `enabled`, as far as the browser allows also in a hidden tab, and at once when the tab is
+ * shown. After a 404 it waits `notFoundMs`. `of` names the thing loaded: data of another one is never shown.
+ */
+export function usePolling<T>(load: () => Promise<T>, { of, everyMs, notFoundMs, enabled }: { of: string; everyMs: number; notFoundMs: number; enabled: boolean }): PollingState<T> {
+  const [state, setState] = useState<{ of: string; data?: T; error?: AppError }>({ of });
+  const latest = useRef(load);
+  latest.current = load;
+  const poller = useRef<Poller>(undefined);
+  useEffect(() => {
+    if (!enabled) return;
+    const p = createPoller<T>({
+      load: () => latest.current(),
+      waitMs: (e) => (e !== undefined && toAppError(e).isNotFound ? notFoundMs : everyMs),
+      onData: (data) => setState({ of, data }),
+      onError: (e) => {
+        const error = toAppError(e);
+        setState((s) => ({ of, error, data: s.of === of && !error.isNotFound ? s.data : undefined }));
+      },
+    });
+    poller.current = p;
+    p.start();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') p.refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      p.stop();
+    };
+  }, [of, everyMs, notFoundMs, enabled]);
+  const refresh = useCallback(() => poller.current?.refresh(), []);
+  const mine = state.of === of;
+  return { data: mine ? state.data : undefined, error: mine ? state.error : undefined, refresh };
 }
 
 /** False once the page is gone: a write that finishes later must not navigate somebody else's screen. */

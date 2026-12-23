@@ -200,7 +200,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
       if (status < 500) throw new AppError(status, err.error || fallback, err.errors ?? [], info);
       if (code !== undefined && NOT_EXECUTED.has(code)) throw new AppError(status, 'The system is busy. Nothing was saved. Try again in a moment.', [], info);
       const outcomeUnknown = write && !(callOptions?.busyWithoutCode && status === 503 && code === undefined);
-      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)})${outcomeUnknown ? `. ${OUTCOME_UNKNOWN_MESSAGE}` : ''}`, [], { ...info, outcomeUnknown });
+      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)})${outcomeUnknown ? `. ${OUTCOME_UNKNOWN_MESSAGE}` : ''}`, [], { ...info, outcomeUnknown, requestId: id.slice(0, 8) });
     }
     return data as T;
   }

@@ -3,7 +3,7 @@ import { accountError, sellerView, type AuthState, type StaffUser } from '../../
 import { retryLoadsAfterSignIn, useAction, useObservable } from '../../shared/lib/async';
 import { Link, matchPath, navigate, NavLink, Redirect, Routes, useLocation, type Route } from '../../shared/lib/router';
 import { useServices } from '../../shared/lib/services';
-import { BoxIcon, ExternalIcon, HomeIcon, LayersIcon, PauseIcon, SettingsIcon, StoreIcon } from '../../shared/ui/icons';
+import { BoxIcon, ExternalIcon, HomeIcon, LayersIcon, PauseIcon, ReceiptIcon, SettingsIcon, StoreIcon } from '../../shared/ui/icons';
 import { Button, Empty, ErrorBox, Loading } from '../../shared/ui/ui';
 import { ChangePasswordPage } from './account/ChangePasswordPage';
 import { SignInForm } from './account/SignInForm';
@@ -11,6 +11,7 @@ import { SignUpForm } from './account/SignUpForm';
 import { CollectionDetailPage } from './collections/CollectionDetailPage';
 import { CollectionsPage } from './collections/CollectionsPage';
 import { MerchantHomePage } from './merchants/MerchantHomePage';
+import { StoreOrdersPage } from './orders/StoreOrdersPage';
 import { storeBase } from './paths';
 import { SellerDataProvider, useMemberships, useMerchant, useStaffUser } from './membership';
 import { MerchantsPage, SellerHome } from './merchants/MerchantsPage';
@@ -39,6 +40,7 @@ const routes: Route[] = [
   { path: M, render: (p) => <MerchantHomePage merchantId={p.merchantId} /> },
   { path: `${M}/stores/new`, render: (p) => <StoreCreatePage merchantId={p.merchantId} /> },
   { path: S, render: (p) => <StoreOverviewPage merchantId={p.merchantId} storeId={p.storeId} /> },
+  { path: `${S}/orders`, render: (p) => <StoreOrdersPage key={p.storeId} merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/products`, render: (p) => <ProductsPage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/products/new`, render: (p) => <ProductCreatePage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/products/:productId`, render: (p) => <ProductDetailPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
@@ -264,6 +266,7 @@ function Sidebar({ open }: { open: boolean }) {
             <nav className="sc-group" aria-label="Store">
               <span className="sc-group-title">This store</span>
               {item(storeBase(merchantId, storeId), <StoreIcon size={18} />, 'Overview', true)}
+              {item(`${storeBase(merchantId, storeId)}/orders`, <ReceiptIcon size={18} />, 'Orders')}
               {item(`${storeBase(merchantId, storeId)}/products`, <BoxIcon size={18} />, 'Products & stock')}
               {item(`${storeBase(merchantId, storeId)}/collections`, <LayersIcon size={18} />, 'Collections')}
               {item(`${storeBase(merchantId, storeId)}/settings`, <SettingsIcon size={18} />, 'Settings & hours')}
