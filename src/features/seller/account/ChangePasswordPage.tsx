@@ -3,7 +3,7 @@ import { accountError, type PasswordChange } from '../../../domain/auth';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem } from '../../../domain/staffAccount';
 import { useAction } from '../../../shared/lib/async';
 import { useServices } from '../../../shared/lib/services';
-import { Button, Card, ErrorBox, Field, Input, PageHeader } from '../../../shared/ui/ui';
+import { Button, Card, ErrorBox, Field, IdChip, Input, PageHeader } from '../../../shared/ui/ui';
 import { useStaffUser } from '../membership';
 import { FieldProblem } from './SignUpForm';
 
@@ -35,7 +35,7 @@ export function ChangePasswordPage() {
 
   return (
     <>
-      <PageHeader title="Your account" sub={<>Signed in as <strong>{user.displayName}</strong></>} />
+      <PageHeader title="Your account" sub={<>Signed in as <strong>{user.displayName}</strong> · your user ID <IdChip id={user.userId} /></>} />
       <div className="grid grid-2">
         <Card title="Change password">
           <form className="stack" onSubmit={onSubmit}>

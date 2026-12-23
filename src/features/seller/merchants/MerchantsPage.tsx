@@ -4,10 +4,9 @@ import { useAction, useMounted } from '../../../shared/lib/async';
 import { Link, navigate, Redirect } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader } from '../../../shared/ui/ui';
+import { ROLE_LABEL } from '../../../domain/members';
 import { useMemberships } from '../membership';
 import { merchantBase } from '../paths';
-
-const ROLE_LABEL = { OWNER: 'Owner', MANAGER: 'Manager', STAFF: 'Staff' };
 
 /** `/seller`: straight to the only merchant, else the list. */
 export function SellerHome() {
@@ -36,7 +35,7 @@ export function MerchantsPage() {
 
   return (
     <>
-      <PageHeader title="Your merchants" sub="Open a business you work for, or register a new one." />
+      <PageHeader title="Your merchants" sub="Open a business you work for, accept an invitation, or register a new one." actions={<ButtonLink to="/seller/accept-invitation">Accept an invitation</ButtonLink>} />
       <Card title="Merchants" pad={false}>
         {mine.error && (
           <div className="card-body stack">
@@ -47,7 +46,7 @@ export function MerchantsPage() {
           </div>
         )}
         {!mine.loaded && !mine.error && <Loading />}
-        {mine.loaded && mine.items.length === 0 && <Empty>You are not a member of any merchant yet. Register your business below.</Empty>}
+        {mine.loaded && mine.items.length === 0 && <Empty>You are not a member of any merchant yet. Accept an invitation, or register your business below.</Empty>}
         {mine.items.length > 0 && (
           <div className="table-wrap">
             <table>

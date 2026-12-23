@@ -3,6 +3,7 @@ import { formatDateTime } from '../../../shared/lib/format';
 import { Link } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, IdChip, Loading, PageHeader } from '../../../shared/ui/ui';
+import { useAccess } from '../access';
 import { useMerchant } from '../membership';
 import { storeBase } from '../paths';
 import { StoreStatusBadge } from '../stores/storeShared';
@@ -11,6 +12,7 @@ export function MerchantHomePage({ merchantId }: { merchantId: string }) {
   const { merchants } = useServices();
   const merchant = useAsync(() => merchants.get(merchantId), [merchants, merchantId]);
   const { stores } = useMerchant();
+  const mayCreate = useAccess()('createStore');
 
   if (merchant.loading && !merchant.data) return <Loading />;
   if (merchant.error)
@@ -37,9 +39,11 @@ export function MerchantHomePage({ merchantId }: { merchantId: string }) {
           </span>
         }
         actions={
-          <ButtonLink to={`/seller/m/${merchantId}/stores/new`} variant="primary">
-            + New store
-          </ButtonLink>
+          mayCreate === 'yes' && (
+            <ButtonLink to={`/seller/m/${merchantId}/stores/new`} variant="primary">
+              + New store
+            </ButtonLink>
+          )
         }
       />
       <Card title="Stores" pad={false}>
@@ -56,7 +60,13 @@ export function MerchantHomePage({ merchantId }: { merchantId: string }) {
         {!stores.loaded && !stores.error && <Loading />}
         {stores.loaded && stores.items.length === 0 && (
           <Empty>
-            No stores yet. <Link to={`/seller/m/${merchantId}/stores/new`}>Create your first store</Link>.
+            {mayCreate === 'yes' ? (
+              <>
+                No stores yet. <Link to={`/seller/m/${merchantId}/stores/new`}>Create your first store</Link>.
+              </>
+            ) : (
+              `You have no stores here yet.${mayCreate === 'no' ? ' The owner gives them to you.' : ''}`
+            )}
           </Empty>
         )}
         {stores.items.length > 0 && (

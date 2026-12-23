@@ -6,6 +6,7 @@ import { plural, PRODUCT_STATUS_LABEL } from '../../../shared/lib/format';
 import { Link } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, Card, Empty, ErrorBox, IdChip, Loading, PageHeader, Pager, Toast } from '../../../shared/ui/ui';
+import { useMay } from '../access';
 import { merchantBase, storeBase } from '../paths';
 
 interface Props {
@@ -32,10 +33,12 @@ export function CollectionDetailPage({ merchantId, storeId, collectionId }: Prop
     [collections, merchantId, storeId, collectionId, memberPage],
   );
 
+  const mayEdit = useMay()('manageCatalog');
   const [pickerPage, setPickerPage] = useState(0);
   const candidates = useAsync(
     () => products.list(merchantId, storeId, pickerPage, PAGE_SIZE, { notInCollectionId: collectionId }),
     [products, merchantId, storeId, collectionId, pickerPage],
+    mayEdit,
   );
 
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -110,52 +113,58 @@ export function CollectionDetailPage({ merchantId, storeId, collectionId }: Prop
           )}
           <ProductTable
             state={members}
-            empty="No products in this collection yet. Pick some below."
+            empty={mayEdit ? 'No products in this collection yet. Pick some below.' : 'No products in this collection yet.'}
             productLink={(p) => `${base}/products/${p.id}`}
-            action={(p) => (
-              <Button size="sm" variant="danger" loading={removing === p.id} disabled={remove.pending} onClick={() => onRemove(p)}>
-                Remove
-              </Button>
-            )}
+            action={
+              mayEdit
+                ? (p) => (
+                    <Button size="sm" variant="danger" loading={removing === p.id} disabled={remove.pending} onClick={() => onRemove(p)}>
+                      Remove
+                    </Button>
+                  )
+                : undefined
+            }
           />
           {members.data && <Pager page={memberPage} totalPages={members.data.totalPages} onChange={setMemberPage} />}
         </Card>
 
-        <Card
-          title="Add products"
-          actions={
-            <Button size="sm" variant="primary" disabled={picked.size === 0} loading={add.pending} onClick={onAdd}>
-              Add {picked.size > 0 ? plural(picked.size, 'product') : 'to collection'}
-            </Button>
-          }
-          pad={false}
-        >
-          {add.error && (
-            <div className="card-body">
-              <ErrorBox error={add.error} />
-            </div>
-          )}
-          <ProductTable
-            state={candidates}
-            empty={c.productCount > 0 ? 'Every product of this store is already in the collection.' : 'This store has no products yet.'}
-            productLink={(p) => `${base}/products/${p.id}`}
-            leading={(p) => (
-              <input type="checkbox" checked={picked.has(p.id)} disabled={add.pending} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} />
+        {mayEdit && (
+          <Card
+            title="Add products"
+            actions={
+              <Button size="sm" variant="primary" disabled={picked.size === 0} loading={add.pending} onClick={onAdd}>
+                Add {picked.size > 0 ? plural(picked.size, 'product') : 'to collection'}
+              </Button>
+            }
+            pad={false}
+          >
+            {add.error && (
+              <div className="card-body">
+                <ErrorBox error={add.error} />
+              </div>
             )}
-          />
-          {candidates.data && (
-            <Pager
-              page={pickerPage}
-              totalPages={candidates.data.totalPages}
-              onChange={(n) => {
-                if (add.pending) return;
-                setPicked(new Set());
-                setPickerPage(n);
-              }}
+            <ProductTable
+              state={candidates}
+              empty={c.productCount > 0 ? 'Every product of this store is already in the collection.' : 'This store has no products yet.'}
+              productLink={(p) => `${base}/products/${p.id}`}
+              leading={(p) => (
+                <input type="checkbox" checked={picked.has(p.id)} disabled={add.pending} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} />
+              )}
             />
-          )}
-          <div className="card-body small muted">Shows only products that are not in this collection yet, newest first.</div>
-        </Card>
+            {candidates.data && (
+              <Pager
+                page={pickerPage}
+                totalPages={candidates.data.totalPages}
+                onChange={(n) => {
+                  if (add.pending) return;
+                  setPicked(new Set());
+                  setPickerPage(n);
+                }}
+              />
+            )}
+            <div className="card-body small muted">Shows only products that are not in this collection yet, newest first.</div>
+          </Card>
+        )}
       </div>
       <Toast message={toast} onDone={() => setToast(null)} />
     </>

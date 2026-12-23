@@ -6,6 +6,7 @@ import { formatDateTime, PRODUCT_STATUS_LABEL } from '../../../shared/lib/format
 import { Link } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, Field, Loading, Notice, Pager } from '../../../shared/ui/ui';
+import { useMay } from '../access';
 import { storeBase } from '../paths';
 import { StorePage } from '../stores/storeShared';
 
@@ -16,15 +17,18 @@ interface Props {
 
 export function ProductsPage({ merchantId, storeId }: Props) {
   const base = storeBase(merchantId, storeId);
+  const may = useMay();
   return (
     <StorePage
       merchantId={merchantId}
       storeId={storeId}
       title="Products & stock"
       actions={
-        <ButtonLink to={`${base}/products/new`} variant="primary">
-          + Product
-        </ButtonLink>
+        may('manageCatalog') && (
+          <ButtonLink to={`${base}/products/new`} variant="primary">
+            + Product
+          </ButtonLink>
+        )
       }
     >
       {() => <ProductList merchantId={merchantId} storeId={storeId} />}
@@ -36,6 +40,7 @@ function ProductList({ merchantId, storeId }: Props) {
   const { products } = useServices();
   const [page, setPage] = useState(0);
   const result = useAsync(() => products.list(merchantId, storeId, page, 10), [products, merchantId, storeId, page]);
+  const mayEdit = useMay()('manageCatalog');
   const [showImport, setShowImport] = useState(false);
   const base = storeBase(merchantId, storeId);
 
@@ -44,13 +49,15 @@ function ProductList({ merchantId, storeId }: Props) {
       <Card
         title="Products"
         actions={
-          <Button size="sm" onClick={() => setShowImport((v) => !v)} aria-expanded={showImport}>
-            Import from Excel
-          </Button>
+          mayEdit && (
+            <Button size="sm" onClick={() => setShowImport((v) => !v)} aria-expanded={showImport}>
+              Import from Excel
+            </Button>
+          )
         }
         pad={false}
       >
-        {showImport && <ImportForm merchantId={merchantId} storeId={storeId} onDone={result.reload} />}
+        {showImport && mayEdit && <ImportForm merchantId={merchantId} storeId={storeId} onDone={result.reload} />}
         {result.loading && !result.data ? (
           <div className="card-body">
             <Loading />
@@ -61,7 +68,13 @@ function ProductList({ merchantId, storeId }: Props) {
           </div>
         ) : result.data!.items.length === 0 ? (
           <Empty>
-            No products yet. <Link to={`${base}/products/new`}>Add your first product</Link>.
+            No products yet.
+            {mayEdit && (
+              <>
+                {' '}
+                <Link to={`${base}/products/new`}>Add your first product</Link>.
+              </>
+            )}
           </Empty>
         ) : (
           <div className="table-wrap">

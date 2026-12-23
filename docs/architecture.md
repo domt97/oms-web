@@ -40,7 +40,7 @@ src/
   shared/      lib/ (router, async hooks, services context, formatting) and ui/ (kit, icons, styles). No business rules.
   features/
     storefront/  StorefrontApp (layout + routes) and pages: home, search, shop, product, cart, checkout, orders, account
-    seller/      SellerApp (sign-in guard, layout + routes) and pages: account, merchants, stores, orders, products, collections
+    seller/      SellerApp (sign-in guard, layout + routes) and pages: account, merchants, members, stores, orders, products, collections
   app/         composition root: config.ts, services.ts (adapters → ports), main.tsx (picks the app by path)
 ```
 
@@ -83,6 +83,7 @@ Only decided rules (✅ / 🟢) or rules the owner confirmed on 2026-10-27; disp
 | Merchant-entered image URLs: only http(s) | `domain/catalog.ts` `safeImageUrl` (display); `domain/productForm.ts` `isAbsoluteHttpUrl` (forms) | security |
 | Product edit: SKU code is the identity and read-only once created; removing an option is a soft remove (the code stays reserved; typing the code again later brings back the same option with the values then entered — within one edit it is simply kept); status never goes back to DRAFT; an on-sale product needs an option on sale; limits 100 options / 20 images / 5000-character description; prices ≥ 0 with ≤ 2 decimals, whole VND | `domain/productForm.ts` (`nextProductStatuses`, `productFormProblems`) — hints only, the backend decides | BR-CAT-08..11, BR-MER-01 |
 | Store orders: time left to accept is counted from the server's clock, never the browser's time of day; staff reject with one of four codes, `ACCEPT_TIMEOUT` is only shown; after a 409 or a lost answer the order itself says what became of it | `domain/storeOrder.ts` | BR-ORD-08, BR-ORD-17 |
+| What each role is offered; who may handle which member; stores a role may give (≤ 100, a MANAGER at least one); what an accept without a clear answer means | `domain/membership.ts` `can`, `domain/members.ts` | BR-USR-06, BR-MER-07, BR-MER-10 |
 | Update-product is a **full replace**: fields the form does not edit (thumbnail, category, SKU currency and dimensions) are sent back as loaded, and untouched fields keep their stored value exactly, so an untouched form changes nothing | `domain/productForm.ts` `toUpdateInput` (round-trip tested) | stores-service#48 |
 
 The front end never decides real availability, prices or totals: order-service will (BR-CRT-04, BR-ORD-14, BR-PRC-03).
@@ -99,6 +100,7 @@ The front end never decides real availability, prices or totals: order-service w
 | `SessionPort` (shopper) | local mock sign-in | customer accounts, one login with staff (BR-USR-14; design: oms-workspace open question 58) |
 | `AuthPort` (staff session) | HTTP, oms-gateway `/auth/**` | same |
 | `MembershipPort` (my merchants, my stores of a merchant) | HTTP | same |
+| `MemberPort`, `InvitationPort` (members of a merchant; invite, revoke, accept) | HTTP | same |
 | `StoreOrderPort` (a store's orders: list, accept, reject) | HTTP, order-service | same |
 | `MerchantPort`, `StorePort`, `ProductPort`, `CollectionPort`, `InventoryPort` | HTTP | same |
 | `ProductImportPort` | stores-service upload request → presigned PUT to file storage → import (`adapters/http/productImport.ts`) | same |
@@ -146,7 +148,7 @@ calls `/auth/**`. Consequences:
 
 - Path-based routes. Storefront: `/`, `/search?q=`, `/shop/:merchantId/:storeId`,
   `/product/:merchantId/:storeId/:productId`, `/cart`, `/checkout`, `/orders`, `/login?next=`.
-  Seller Centre: `/seller/sign-in`, `/seller/sign-up`, `/seller/change-password`, `/seller/merchants`, `/seller/m/:merchantId`, `/seller/m/:merchantId/stores/new`,
+  Seller Centre: `/seller/sign-in`, `/seller/sign-up`, `/seller/change-password`, `/seller/merchants`, `/seller/accept-invitation`, `/seller/m/:merchantId`, `/seller/m/:merchantId/stores/new`, `/seller/m/:merchantId/members`,
   `/seller/m/:merchantId/s/:storeId[/orders|/products|/products/new|/products/:id|/products/:id/edit|/collections|/collections/:id|/settings|/closures]`.
 - `/seller` and `/seller/**` (exact segment match) → Seller Centre; everything else → storefront.
 - Signed out, the Seller Centre shows the sign-in form at whatever `/seller` URL was opened: there is no return address
@@ -233,6 +235,23 @@ server authorises).
 - After an out-of-stock reject the page links to the stock page (STAFF: ask a manager, BR-USR-06): the reject puts the goods back in stock (BR-ORD-09).
 - The page does not load the store itself, so orders stay workable while stores-service is down.
 
+### 6.3 Roles, members and invitations
+
+- **Roles** (`features/seller/access.tsx`): `useMay()` hides a button or link, `<Only action>` guards a page; the table is
+  `domain/membership.ts`. For display only: the services decide. Today they check the
+  role for members, invitations and orders, not yet for stores, catalog and stock (workspace plan `store-staff-auth.md`). Until the role is loaded nothing is offered; when the memberships cannot be loaded everything is, so that
+  an outage does not stop an owner. The role is read when the Seller Centre opens: a new one shows after a page reload.
+- **The invitation code is a secret**: shown once (the next one can be made after it is hidden), held in the page's memory, pasted into a form by the invited person; never in a
+  URL, storage or the console, so there is no invitation link.
+- **Accept:** `INVITATION_USED` or a lost answer may mean that this user has just joined, so the merchants are compared with those
+  read just before the code was first sent.
+- **Lost answers elsewhere:** an edit, a remove and a revoke can be repeated; after an unclear remove the list decides. An invitation created
+  without an answer has a code nobody saw: revoke it and invite again.
+- **Lists** arrive in random order, so all pages are read (up to 500 entries, then the page says that there are more) and sorted here.
+- **Editing** replaces all stores: chosen stores that are not loaded are kept. 409 `MEMBER_CHANGED` → the latest version in a fresh form; after an
+  unclear save the page says that the change may be the user's own.
+- People are shown by user id: the backend has no names. Everybody finds their own on the account page.
+
 Errors: one `AppError` (status, message, details, `code`, `retryAfterSeconds`, `outcomeUnknown`, `requestId`). 4xx messages from oms-core `ErrorResponse` are user-facing and
 shown as-is (incl. 409, 422); **5xx text is never shown** — the user sees a generic message plus a request id.
 
@@ -265,6 +284,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 | Adapters | DTO → domain mapping on fixtures shaped like the Java DTOs; HTTP client (4xx text, 5xx masking, request id, network errors); import upload (exact size, file-name-only import body, presigned PUT with exactly the signed headers, error messages without the URL, never importing after a failed upload); catalog aggregation (caps, concurrency, status filter, partial failure, dedupe, stock exposure, cart checks); inventory 404 = no record, other errors = unknown | `npm test` |
 | Staff session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
+| Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Architecture | dependency rule holds; the checker catches violations | `npm test`, `npm run lint:arch` |
 | Types | strict TypeScript | `npm run typecheck` |
 | End to end | manual smoke list below (automated E2E later, e.g. Playwright against the dev stack) | — |
@@ -273,7 +293,7 @@ Runner: `tsx --test` (Node's test runner); no framework dependency.
 
 **Not verified automatically**: the real backends, the Vite proxy, the production SPA fallback, the import page wiring,
 the browser's CORS preflight to file storage, the React wiring of the staff session (page kept under the sign-in form, leaving the old
-user's URL, failed loads run again), the orders page's React wiring and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
+user's URL, failed loads run again), the React wiring of the orders page, the members pages and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
 (a too-large or non-.xlsx file is refused before anything is sent). Smoke check
 against the dev stack: open `/seller` → create an account → sign in → register merchant → create store → create product → stock appears (Refresh) → receive stock
 → storefront home shows shop + product → sign in → add to cart → write off stock in the Seller Centre → cart flags
@@ -281,7 +301,8 @@ the line → fix → checkout creates one order per shop. Staff session: two tab
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
-leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Product edit: change a price and save (version +1) → remove an option
+leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Members: three accounts; the owner invites a manager, the manager invites
+staff, both accept; each sees only what its role allows; two invitations in a row; edit in two tabs (409); remove; revoke, then try the code. Product edit: change a price and save (version +1) → remove an option
 (gone from the page; its stock row becomes "Not orderable" in inventory) → add the same code back (same option id) →
 save in two tabs (second gets 409 → Reload latest) → add a code used by another product (409, edits kept) → set every
 option "Not on sale" while the product is on sale (422). Stock not orderable (BR-CAT-04): a product whose stock rows do not exist yet
@@ -293,7 +314,8 @@ with inventory-service stopped instead → stock unknown, buying not blocked.
 1. Public catalog/search API → `HttpCatalogAdapter`; delete aggregation and the shop directory. **Before** step 3.
 2. cart-service / order-service → HTTP adapters; checkout sends one request with an idempotency key
    (BR-CRT-04); totals and delivery fee from the server.
-3. Staff side of identity: done (§6.1), store orders too (§6.2); next invitations and members with role-based actions
+3. Staff side of identity: done (§6.1), store orders (§6.2), members, invitations and role-based actions (§6.3) too; next the inventory adapter moves to the
+   store-scoped paths
    (oms-workspace `architecture/plans/store-staff-auth.md` §10). Shopper accounts: after open question 58.
 4. Split deployables: two Vite entries (or packages) for storefront and Seller Centre; `domain`/`ports`/`adapters`/`shared`
    become a shared package; drop demo mode.

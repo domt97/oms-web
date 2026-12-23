@@ -6,6 +6,7 @@ import { useAction, useAsync } from '../../../shared/lib/async';
 import { formatDateTime, MOVEMENT_LABEL, movementLabel, PRODUCT_STATUS_LABEL } from '../../../shared/lib/format';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, Field, IdChip, Img, Input, Loading, PageHeader, Select, Toast } from '../../../shared/ui/ui';
+import { useMay } from '../access';
 import { merchantBase, storeBase } from '../paths';
 
 interface Props {
@@ -22,6 +23,7 @@ export function ProductDetailPage({ merchantId, storeId, productId }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const base = storeBase(merchantId, storeId);
 
+  const may = useMay();
   if (product.loading && !product.data) return <Loading />;
   if (product.error) return <ErrorBox error={product.error} title="Could not open the product" />;
   const p = product.data!;
@@ -48,7 +50,7 @@ export function ProductDetailPage({ merchantId, storeId, productId }: Props) {
         }
         actions={
           <span className="row">
-            {p.version != null && (
+            {p.version != null && may('manageCatalog') && (
               <ButtonLink to={`${base}/products/${p.id}/edit`} variant="primary">
                 Edit
               </ButtonLink>
@@ -94,7 +96,7 @@ export function ProductDetailPage({ merchantId, storeId, productId }: Props) {
               </thead>
               <tbody>
                 {p.skus.map((sku) => (
-                  <SkuRow key={sku.id} sku={sku} inventory={bySku.get(sku.sku)} selected={selected} onSelect={setSelected} />
+                  <SkuRow key={sku.id} sku={sku} inventory={bySku.get(sku.sku)} selected={selected} onSelect={setSelected} mayAdjust={may('adjustStock')} />
                 ))}
               </tbody>
             </table>
@@ -111,7 +113,7 @@ export function ProductDetailPage({ merchantId, storeId, productId }: Props) {
         <>
           <div style={{ height: 16 }} />
           <div className="grid grid-2">
-            <AdjustForm key={selectedInventory.id} inventory={selectedInventory} merchantId={merchantId} storeId={storeId} onAdjusted={onAdjusted} />
+            {may('adjustStock') && <AdjustForm key={selectedInventory.id} inventory={selectedInventory} merchantId={merchantId} storeId={storeId} onAdjusted={onAdjusted} />}
             <Movements inventoryId={selectedInventory.id} version={selectedInventory.updatedAt} />
           </div>
         </>
@@ -121,7 +123,7 @@ export function ProductDetailPage({ merchantId, storeId, productId }: Props) {
   );
 }
 
-function SkuRow({ sku, inventory, selected, onSelect }: { sku: Sku; inventory?: Inventory; selected: string | null; onSelect: (id: string | null) => void }) {
+function SkuRow({ sku, inventory, selected, onSelect, mayAdjust }: { mayAdjust: boolean; sku: Sku; inventory?: Inventory; selected: string | null; onSelect: (id: string | null) => void }) {
   const isSelected = !!inventory && inventory.id === selected;
   return (
     <tr style={isSelected ? { background: 'var(--brand-soft)' } : undefined}>
@@ -142,7 +144,7 @@ function SkuRow({ sku, inventory, selected, onSelect }: { sku: Sku; inventory?: 
           </td>
           <td className="right">
             <Button size="sm" variant={isSelected ? 'primary' : undefined} onClick={() => onSelect(isSelected ? null : inventory.id)}>
-              {isSelected ? 'Selected' : 'Adjust stock'}
+              {isSelected ? 'Selected' : mayAdjust ? 'Adjust stock' : 'Stock history'}
             </Button>
           </td>
         </>

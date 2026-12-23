@@ -6,6 +6,7 @@ import type { Category, Collection, Page, Product, ProductSummary } from '../dom
 import type { Customer } from '../domain/customer';
 import type { Inventory, StockBySku, StockMovement, StockMovementType } from '../domain/inventory';
 import type { AuthState, PasswordChange } from '../domain/auth';
+import type { GrantedRole, Invitation, Member, NewInvitation } from '../domain/members';
 import type { MemberStore, Membership } from '../domain/membership';
 import type { Merchant } from '../domain/merchant';
 import type { StaffRejectReason, StoreOrder, StoreOrderList } from '../domain/storeOrder';
@@ -116,6 +117,25 @@ export interface MembershipPort {
   mine(after?: string): Promise<KeysetPage<Membership>>;
   /** Rejects with 404 when the user is not a member of the merchant. */
   stores(merchantId: string, after?: string): Promise<KeysetPage<MemberStore>>;
+}
+
+/** The merchant's members, as far as the user may see them (BR-USR-06). */
+export interface MemberPort {
+  /** In no useful order. */
+  list(merchantId: string, after?: string): Promise<KeysetPage<Member>>;
+  /** Replaces role and stores; 409 MEMBER_CHANGED for an old `version`. The same values again change nothing. */
+  edit(merchantId: string, memberId: string, input: { role: GrantedRole; storeIds: string[]; version: number }): Promise<Member>;
+  remove(merchantId: string, memberId: string): Promise<void>;
+}
+
+export interface InvitationPort {
+  /** In no useful order; never the code. */
+  list(merchantId: string, after?: string): Promise<KeysetPage<Invitation>>;
+  /** The only time the code is given. */
+  create(merchantId: string, role: GrantedRole, storeIds: string[]): Promise<NewInvitation>;
+  revoke(merchantId: string, invitationId: string): Promise<void>;
+  /** The code names the merchant. */
+  accept(code: string): Promise<{ merchantId: string }>;
 }
 
 /** The orders of one store (order-service). Rejects with 404 when the user may not work on the store's orders. */
@@ -236,6 +256,8 @@ export interface Services {
   session: SessionPort;
   auth: AuthPort;
   memberships: MembershipPort;
+  members: MemberPort;
+  invitations: InvitationPort;
   /** The store's side; `orders` is the shopper's. */
   storeOrders: StoreOrderPort;
   merchants: MerchantPort;

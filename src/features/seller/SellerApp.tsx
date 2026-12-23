@@ -3,14 +3,17 @@ import { accountError, sellerView, type AuthState, type StaffUser } from '../../
 import { retryLoadsAfterSignIn, useAction, useObservable } from '../../shared/lib/async';
 import { Link, matchPath, navigate, NavLink, Redirect, Routes, useLocation, type Route } from '../../shared/lib/router';
 import { useServices } from '../../shared/lib/services';
-import { BoxIcon, ExternalIcon, HomeIcon, LayersIcon, PauseIcon, ReceiptIcon, SettingsIcon, StoreIcon } from '../../shared/ui/icons';
+import { BoxIcon, ExternalIcon, HomeIcon, LayersIcon, PauseIcon, ReceiptIcon, SettingsIcon, StoreIcon, UserIcon } from '../../shared/ui/icons';
 import { Button, Empty, ErrorBox, Loading } from '../../shared/ui/ui';
+import { Only, useMay } from './access';
 import { ChangePasswordPage } from './account/ChangePasswordPage';
 import { SignInForm } from './account/SignInForm';
 import { SignUpForm } from './account/SignUpForm';
 import { CollectionDetailPage } from './collections/CollectionDetailPage';
 import { CollectionsPage } from './collections/CollectionsPage';
 import { MerchantHomePage } from './merchants/MerchantHomePage';
+import { AcceptInvitationPage } from './members/AcceptInvitationPage';
+import { MembersPage } from './members/MembersPage';
 import { StoreOrdersPage } from './orders/StoreOrdersPage';
 import { storeBase } from './paths';
 import { SellerDataProvider, useMemberships, useMerchant, useStaffUser } from './membership';
@@ -37,18 +40,20 @@ const routes: Route[] = [
   { path: SIGN_UP, render: () => <Redirect to="/seller" /> },
   { path: '/seller/change-password', render: () => <ChangePasswordPage /> },
   { path: '/seller/merchants', render: () => <MerchantsPage /> },
+  { path: '/seller/accept-invitation', render: () => <AcceptInvitationPage /> },
   { path: M, render: (p) => <MerchantHomePage merchantId={p.merchantId} /> },
-  { path: `${M}/stores/new`, render: (p) => <StoreCreatePage merchantId={p.merchantId} /> },
+  { path: `${M}/stores/new`, render: (p) => <Only action="createStore"><StoreCreatePage merchantId={p.merchantId} /></Only> },
+  { path: `${M}/members`, render: (p) => <Only action="manageMembers"><MembersPage merchantId={p.merchantId} /></Only> },
   { path: S, render: (p) => <StoreOverviewPage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/orders`, render: (p) => <StoreOrdersPage key={p.storeId} merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/products`, render: (p) => <ProductsPage merchantId={p.merchantId} storeId={p.storeId} /> },
-  { path: `${S}/products/new`, render: (p) => <ProductCreatePage merchantId={p.merchantId} storeId={p.storeId} /> },
+  { path: `${S}/products/new`, render: (p) => <Only action="manageCatalog"><ProductCreatePage merchantId={p.merchantId} storeId={p.storeId} /></Only> },
   { path: `${S}/products/:productId`, render: (p) => <ProductDetailPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
-  { path: `${S}/products/:productId/edit`, render: (p) => <ProductEditPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
+  { path: `${S}/products/:productId/edit`, render: (p) => <Only action="manageCatalog"><ProductEditPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /></Only> },
   { path: `${S}/collections`, render: (p) => <CollectionsPage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: `${S}/collections/:collectionId`, render: (p) => <CollectionDetailPage merchantId={p.merchantId} storeId={p.storeId} collectionId={p.collectionId} /> },
-  { path: `${S}/settings`, render: (p) => <StoreSettingsPage merchantId={p.merchantId} storeId={p.storeId} /> },
-  { path: `${S}/closures`, render: (p) => <StoreClosuresPage merchantId={p.merchantId} storeId={p.storeId} /> },
+  { path: `${S}/settings`, render: (p) => <Only action="manageStore"><StoreSettingsPage merchantId={p.merchantId} storeId={p.storeId} /></Only> },
+  { path: `${S}/closures`, render: (p) => <Only action="manageStore"><StoreClosuresPage merchantId={p.merchantId} storeId={p.storeId} /></Only> },
 ];
 
 /**
@@ -219,6 +224,7 @@ function MerchantBadge() {
 function Sidebar({ open }: { open: boolean }) {
   const { merchantId, storeId } = useCurrentIds();
   const { stores } = useMerchant();
+  const may = useMay();
 
   const item = (to: string, icon: ReactNode, label: string, exact = false) => (
     <NavLink to={to} className="sc-nav" exact={exact}>
@@ -240,7 +246,8 @@ function Sidebar({ open }: { open: boolean }) {
           <nav className="sc-group" aria-label="Merchant">
             <span className="sc-group-title">Merchant</span>
             {item(`/seller/m/${merchantId}`, <HomeIcon size={18} />, 'Stores', true)}
-            {item(`/seller/m/${merchantId}/stores/new`, <StoreIcon size={18} />, 'New store', true)}
+            {may('createStore') && item(`/seller/m/${merchantId}/stores/new`, <StoreIcon size={18} />, 'New store', true)}
+            {may('manageMembers') && item(`/seller/m/${merchantId}/members`, <UserIcon size={18} />, 'Members')}
             {item('/seller/merchants', <LayersIcon size={18} />, 'All merchants', true)}
           </nav>
 
@@ -269,8 +276,8 @@ function Sidebar({ open }: { open: boolean }) {
               {item(`${storeBase(merchantId, storeId)}/orders`, <ReceiptIcon size={18} />, 'Orders')}
               {item(`${storeBase(merchantId, storeId)}/products`, <BoxIcon size={18} />, 'Products & stock')}
               {item(`${storeBase(merchantId, storeId)}/collections`, <LayersIcon size={18} />, 'Collections')}
-              {item(`${storeBase(merchantId, storeId)}/settings`, <SettingsIcon size={18} />, 'Settings & hours')}
-              {item(`${storeBase(merchantId, storeId)}/closures`, <PauseIcon size={18} />, 'Closures')}
+              {may('manageStore') && item(`${storeBase(merchantId, storeId)}/settings`, <SettingsIcon size={18} />, 'Settings & hours')}
+              {may('manageStore') && item(`${storeBase(merchantId, storeId)}/closures`, <PauseIcon size={18} />, 'Closures')}
             </nav>
           )}
         </>
