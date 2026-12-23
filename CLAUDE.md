@@ -8,13 +8,13 @@ Part of the OMS. System-wide map, rules and the other services: **`oms-workspace
 
 Shopper storefront at `/` and Seller Centre at `/seller` (React 19 + TypeScript, Vite, dev port **5173**). It owns no
 data: merchants, stores, products, collections and stock come from stores-service (`/v1/store/`) and inventory-service
-(`/v1/inventory/`), and the staff session from oms-gateway (`/auth/`), all through oms-gateway on one origin; the one exception is the product import file, which the browser uploads straight to
-file storage (S3, LocalStack locally) with a presigned URL from stores-service (`adapters/http/s3/uploader.ts`). Shopper sign-in, cart, orders and the seller's list of closures are
+(`/v1/inventory/`), a store's orders from order-service (`/v1/order/`), and the staff session from oms-gateway (`/auth/`), all through oms-gateway on one origin; the one exception is the product import file, which the browser uploads straight to
+file storage (S3, LocalStack locally) with a presigned URL from stores-service (`adapters/http/s3/uploader.ts`). Shopper sign-in, cart, the shopper's orders and the seller's list of closures are
 browser-local stand-ins behind ports until the backend has them (`docs/architecture.md` §4, §9).
 
 ## Layers (enforced by `npm run lint:arch`)
 
-`src/domain` (pure TypeScript rules) ← `ports` ← `adapters` (`http/auth`, `http/stores`, `http/inventory`, `http/s3`, `catalog`,
+`src/domain` (pure TypeScript rules) ← `ports` ← `adapters` (`http/auth`, `http/stores`, `http/orders`, `http/inventory`, `http/s3`, `catalog`,
 `local`, `static`); `shared` (router, hooks, UI kit); `features/storefront` and `features/seller`; `app` (composition root).
 The import table is in `docs/architecture.md` §2. The three rules that matter most:
 
@@ -52,7 +52,7 @@ Branch **from `develop`** and open PRs **into `develop`** (`feature/...`, `fix/.
 ## Build & run
 
 `npm install`, `npm run dev` → http://localhost:5173. Start the `development` infra (with Keycloak and Redis),
-stores-service, inventory-service, auth-service and oms-gateway (profile `localdev`) first; the dev server proxies to the gateway on `:8078`
+stores-service, inventory-service, order-service, auth-service and oms-gateway (profile `localdev`) first; the dev server proxies to the gateway on `:8078`
 and needs port 5173 itself. Other hosts and app config: `.env.example`.
 
 ## Pitfalls

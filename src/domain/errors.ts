@@ -5,6 +5,8 @@ export interface AppErrorInfo {
   retryAfterSeconds?: number;
   /** A write whose result is not known: it may have been done. */
   outcomeUnknown?: boolean;
+  /** Start of the request id, to find a 5xx in the logs. */
+  requestId?: string;
 }
 
 /** A failure the UI can show. Adapters translate transport errors into this. */
@@ -14,6 +16,7 @@ export class AppError extends Error {
   readonly code?: string;
   readonly retryAfterSeconds?: number;
   readonly outcomeUnknown: boolean;
+  readonly requestId?: string;
 
   constructor(status: number, message: string, details: string[] = [], info: AppErrorInfo = {}) {
     super(message);
@@ -23,6 +26,7 @@ export class AppError extends Error {
     this.code = info.code;
     this.retryAfterSeconds = info.retryAfterSeconds;
     this.outcomeUnknown = info.outcomeUnknown ?? false;
+    this.requestId = info.requestId;
   }
 
   get isNotFound(): boolean {

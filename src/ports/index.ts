@@ -8,6 +8,7 @@ import type { Inventory, StockBySku, StockMovement, StockMovementType } from '..
 import type { AuthState, PasswordChange } from '../domain/auth';
 import type { MemberStore, Membership } from '../domain/membership';
 import type { Merchant } from '../domain/merchant';
+import type { StaffRejectReason, StoreOrder, StoreOrderList } from '../domain/storeOrder';
 import type { ProductUpdate } from '../domain/productForm';
 import type { CheckoutRequest, Order } from '../domain/order';
 import type { Address, AvailabilityType, BusinessHour, ShopRef, Store, StoreAvailability, StoreConfig } from '../domain/store';
@@ -115,6 +116,16 @@ export interface MembershipPort {
   mine(after?: string): Promise<KeysetPage<Membership>>;
   /** Rejects with 404 when the user is not a member of the merchant. */
   stores(merchantId: string, after?: string): Promise<KeysetPage<MemberStore>>;
+}
+
+/** The orders of one store (order-service). Rejects with 404 when the user may not work on the store's orders. */
+export interface StoreOrderPort {
+  /** Waiting ones by deadline, soonest first; decided ones latest first. `serverTime`: to count down the deadline. */
+  list(merchantId: string, storeId: string, list: StoreOrderList, after?: string): Promise<KeysetPage<StoreOrder> & { serverTime: string }>;
+  get(merchantId: string, storeId: string, orderId: string): Promise<StoreOrder>;
+  /** Both may be sent again: an order decided that way already is answered as it is. 409 = decided otherwise. */
+  accept(merchantId: string, storeId: string, orderId: string): Promise<StoreOrder>;
+  reject(merchantId: string, storeId: string, orderId: string, reason: StaffRejectReason): Promise<StoreOrder>;
 }
 
 export interface CreateStoreInput {
@@ -225,6 +236,8 @@ export interface Services {
   session: SessionPort;
   auth: AuthPort;
   memberships: MembershipPort;
+  /** The store's side; `orders` is the shopper's. */
+  storeOrders: StoreOrderPort;
   merchants: MerchantPort;
   stores: StorePort;
   products: ProductPort;
