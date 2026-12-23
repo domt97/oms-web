@@ -1,25 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { CURRENCY } from '../../../domain/money';
-import { newId } from '../../../domain/ids';
 import { DEFAULT_TIME_ZONE, defaultBusinessHours, hoursProblems, type Address } from '../../../domain/store';
-import { useAction } from '../../../shared/lib/async';
+import { useAction, useMounted } from '../../../shared/lib/async';
 import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, Checkbox, ErrorBox, Field, Input, PageHeader } from '../../../shared/ui/ui';
 import type { CreateStoreInput } from '../../../ports';
+import { useMerchant, useStaffUser } from '../membership';
 import { merchantBase, storeBase } from '../paths';
 import { BusinessHoursEditor, HoursProblems } from './storeShared';
 
-const newUuid = (): string => newId();
-
 export function StoreCreatePage({ merchantId }: { merchantId: string }) {
-  const { stores, workspace } = useServices();
+  const { stores } = useServices();
+  const user = useStaffUser();
+  const { reloadStores } = useMerchant();
+  const mounted = useMounted();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  // Store.ownerId is still a required UUID with no users behind it (open question 31).
-  const [ownerId, setOwnerId] = useState(newUuid);
   const [address, setAddress] = useState<Address>({ addressLine1: '', ward: '', district: '', city: 'Ho Chi Minh City', country: 'VN' });
   const [autoAcceptOrder, setAutoAccept] = useState(false);
   const [allowPreOrder, setAllowPreOrder] = useState(true);
@@ -34,17 +33,16 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
     const s = await create.run({
       code: code.trim(),
       name: name.trim(),
-      ownerId,
+      ownerId: user.userId, // still required by the API (oms-workspace open question 31)
       email: email.trim() || undefined,
       phone: phone.trim() || undefined,
       address: { ...address, phone: phone.trim() || undefined },
       config: { autoAcceptOrder, allowPreOrder, timeZone: DEFAULT_TIME_ZONE, currency: CURRENCY, preparationTimeMinutes: prep, maxOrdersPerDay: maxOrders ? Number(maxOrders) : undefined },
       businessHours: hours,
     });
-    if (s) {
-      workspace.rememberStore({ id: s.id, merchantId, code: s.code, name: s.name });
-      navigate(storeBase(merchantId, s.id));
-    }
+    if (!s) return;
+    reloadStores();
+    if (mounted()) navigate(storeBase(merchantId, s.id));
   };
 
   return (
@@ -64,14 +62,6 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
             </Field>
             <Field label="Phone">
               <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={50} />
-            </Field>
-            <Field label="Owner ID" hint="temporary: no user accounts yet">
-              <div className="row" style={{ flexWrap: 'nowrap' }}>
-                <Input value={ownerId} onChange={(e) => setOwnerId(e.target.value)} required className="input mono" />
-                <Button size="sm" onClick={() => setOwnerId(newUuid())}>
-                  New
-                </Button>
-              </div>
             </Field>
           </div>
         </Card>

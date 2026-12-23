@@ -24,7 +24,7 @@ export function StoreClosuresPage({ merchantId, storeId }: { merchantId: string;
 function Closures({ merchantId, storeId }: { merchantId: string; storeId: string }) {
   const { stores, workspace } = useServices();
   const ws = useObservable(workspace);
-  const list = ws.closures?.[storeId] ?? [];
+  const list = ws.closures[storeId] ?? [];
   const [type, setType] = useState<AvailabilityType>('TEMPORARY_CLOSURE');
   const [start, setStart] = useState(() => toLocalInput(new Date()));
   const [end, setEnd] = useState(() => toLocalInput(new Date(Date.now() + 2 * 3600_000)));

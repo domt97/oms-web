@@ -5,6 +5,8 @@ import type { CartLine, LineCheck } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Customer } from '../domain/customer';
 import type { Inventory, StockBySku, StockMovement, StockMovementType } from '../domain/inventory';
+import type { AuthState, PasswordChange } from '../domain/auth';
+import type { MemberStore, Membership } from '../domain/membership';
 import type { Merchant } from '../domain/merchant';
 import type { ProductUpdate } from '../domain/productForm';
 import type { CheckoutRequest, Order } from '../domain/order';
@@ -86,6 +88,35 @@ export interface SessionPort extends Observable<Customer | null> {
 
 // ---------------- seller centre ----------------
 
+/**
+ * The staff session (ADR 0009 in oms-workspace). In memory only. Rejects with an AppError; `domain/auth.ts`
+ * `accountError` turns it into text for the form.
+ */
+export interface AuthPort extends Observable<AuthState> {
+  /** Asks who is signed in; never rejects. After the first answer an outage changes nothing. */
+  refresh(): Promise<void>;
+  login(username: string, password: string): Promise<void>;
+  /** Creates the account; does not sign in. */
+  signUp(username: string, password: string): Promise<void>;
+  logout(): Promise<void>;
+  signOutEverywhere(): Promise<void>;
+  /** An unclear outcome rejects with code PASSWORD_CHANGE_UNKNOWN and signs out. */
+  changePassword(currentPassword: string, newPassword: string): Promise<PasswordChange>;
+}
+
+export interface KeysetPage<T> {
+  items: T[];
+  /** Cursor of the next page; missing on the last one. */
+  next?: string;
+}
+
+/** What the signed-in user may work on. */
+export interface MembershipPort {
+  mine(after?: string): Promise<KeysetPage<Membership>>;
+  /** Rejects with 404 when the user is not a member of the merchant. */
+  stores(merchantId: string, after?: string): Promise<KeysetPage<MemberStore>>;
+}
+
 export interface CreateStoreInput {
   code: string;
   name: string;
@@ -163,12 +194,6 @@ export interface InventoryPort {
   movements(inventoryId: string): Promise<StockMovement[]>;
 }
 
-export interface RememberedMerchant {
-  id: string;
-  code: string;
-  name: string;
-}
-
 export interface RememberedStore {
   id: string;
   merchantId: string;
@@ -177,21 +202,16 @@ export interface RememberedStore {
 }
 
 export interface WorkspaceState {
-  currentMerchantId?: string;
-  merchants: RememberedMerchant[];
   stores: RememberedStore[];
   closures: Record<string, StoreAvailability[]>;
 }
 
 /**
- * What the Seller Centre remembers because the backend cannot list it yet
- * (stores of a merchant, closures of a store) and because there is no login.
+ * What the Seller Centre remembers in this browser: closures (no list API yet) and, for the demo storefront only, the
+ * stores opened here.
  */
 export interface SellerWorkspacePort extends Observable<WorkspaceState> {
-  rememberMerchant(m: RememberedMerchant, makeCurrent?: boolean): void;
-  forgetMerchant(id: string): void;
   rememberStore(s: RememberedStore): void;
-  forgetStore(id: string): void;
   rememberClosure(a: StoreAvailability): void;
 }
 
@@ -201,7 +221,10 @@ export interface Services {
   categories: CategoryPort;
   cart: CartPort;
   orders: OrderPort;
+  /** The shopper's mock session; staff sign in through `auth`. */
   session: SessionPort;
+  auth: AuthPort;
+  memberships: MembershipPort;
   merchants: MerchantPort;
   stores: StorePort;
   products: ProductPort;

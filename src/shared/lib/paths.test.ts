@@ -25,7 +25,7 @@ describe('router paths', () => {
 
 describe('post-login return path (no open redirect)', () => {
   it('keeps same-origin storefront paths with their query', () => assert.equal(safeReturnPath('/product/a/b/c?x=1', O), '/product/a/b/c?x=1'));
-  for (const bad of ['//evil.example', '/\\evil.example', '/\\\\evil', 'https://evil.example', '/seller/m/1', '/v1/store/merchants', '/\u0000x', 'evil', '']) {
+  for (const bad of ['//evil.example', '/\\evil.example', '/\\\\evil', 'https://evil.example', '/seller/m/1', '/v1/store/merchants', '/auth/me', '/\u0000x', 'evil', '']) {
     it(`rejects ${JSON.stringify(bad)}`, () => assert.equal(safeReturnPath(bad, O), '/'));
   }
 });

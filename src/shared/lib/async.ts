@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DependencyList } from 'react';
 import { toAppError, type AppError } from '../../domain/errors';
 import type { Observable } from '../../ports';
+import { pagedView, type MorePages } from './keyset';
 
 // Data hooks (ADR 0001). Swap for TanStack Query when caching/invalidation across pages is needed.
 
@@ -10,6 +11,13 @@ export interface AsyncState<T> {
   loading: boolean;
   reload: () => void;
   setData: (data: T) => void;
+}
+
+const failedLoads = new Set<() => void>();
+
+/** Loads again what failed because the session had ended; called after the same user signed in again. */
+export function retryLoadsAfterSignIn() {
+  [...failedLoads].forEach((reload) => reload());
 }
 
 /** Loads when deps change; results of stale calls are ignored. */
@@ -36,7 +44,71 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList, enable
   }, [...deps, tick, enabled]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  const sessionEnded = error?.code === 'UNAUTHENTICATED';
+  useEffect(() => {
+    if (!sessionEnded) return;
+    failedLoads.add(reload);
+    return () => {
+      failedLoads.delete(reload);
+    };
+  }, [sessionEnded, reload]);
   return { data, error, loading, reload, setData };
+}
+
+export interface PagedState<T> {
+  items: T[];
+  /** False until the first page has arrived. */
+  loaded: boolean;
+  hasMore: boolean;
+  loading: boolean;
+  error: AppError | undefined;
+  loadMore: () => void;
+  reload: () => void;
+}
+
+/**
+ * Keyset pages, appended on demand. `of` names the list (e.g. the merchant id; undefined = nothing to load): pages of
+ * another list are never shown while the new one loads or after it failed.
+ */
+export function useKeyset<T>(load: (after?: string) => Promise<{ items: T[]; next?: string }>, of: string | undefined): PagedState<T> {
+  const answer = useAsync(() => load().then((page) => ({ page, of })), [of], of !== undefined);
+  const [more, setMore] = useState<MorePages<T>>();
+  const view = pagedView(of, answer.data, more);
+  const loadMore = async () => {
+    const { first, next } = view;
+    if (!first || next === undefined || view.more?.loading) return;
+    const soFar = { after: first, items: view.more?.items ?? [], next };
+    // A result for an older first page is dropped.
+    const settle = (result: MorePages<T>) => setMore((m) => (m?.after === first ? result : m));
+    setMore({ ...soFar, loading: true });
+    try {
+      const page = await load(next);
+      settle({ after: first, items: [...soFar.items, ...page.items], next: page.next, loading: false });
+    } catch (e) {
+      settle({ ...soFar, loading: false, error: toAppError(e) });
+    }
+  };
+  return {
+    items: view.items,
+    loaded: view.loaded,
+    hasMore: view.next !== undefined,
+    loading: answer.loading || (view.more?.loading ?? false),
+    error: answer.error ?? view.more?.error,
+    loadMore: () => void loadMore(),
+    reload: answer.reload,
+  };
+}
+
+/** False once the page is gone: a write that finishes later must not navigate somebody else's screen. */
+export function useMounted(): () => boolean {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return useCallback(() => mounted.current, []);
 }
 
 export interface ActionState<A extends unknown[], R> {

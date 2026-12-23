@@ -31,7 +31,7 @@ export const toStore = (d: StoreDetailResponse): Store => ({
   merchantId: d.merchantId,
   name: d.name,
   code: d.code,
-  ownerId: d.ownerId,
+  ownerId: d.ownerId ?? null,
   email: d.email,
   phone: d.phone,
   status: d.status,

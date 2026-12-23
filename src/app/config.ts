@@ -1,7 +1,5 @@
 // Runtime configuration (Vite env, read at build time). See .env.example.
 export interface AppConfig {
-  /** Prefix for API calls; '' = same origin (Vite proxy in dev, reverse proxy in prod). */
-  apiBaseUrl: string;
   /** Shops featured on the storefront until a public catalog exists (served file, editable without rebuild). */
   storefrontShopsUrl: string;
   /** Demo only: also show stores created in the Seller Centre in this browser. Off for shared deployments. */
@@ -18,7 +16,6 @@ export function readConfig(env: Record<string, string | boolean | undefined> = i
     return v === undefined || v === '' || !Number.isFinite(n) || n <= 0 ? dflt : n;
   };
   return {
-    apiBaseUrl: String(env.VITE_API_BASE_URL ?? ''),
     storefrontShopsUrl: String(env.VITE_STOREFRONT_SHOPS_URL ?? '/storefront-shops.json'),
     storefrontDemo: flag(env.VITE_STOREFRONT_DEMO, env.DEV === true),
     httpTimeoutMs: positive(env.VITE_HTTP_TIMEOUT_MS, 15000),

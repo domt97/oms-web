@@ -6,14 +6,14 @@ import { useServices } from '../../../shared/lib/services';
 import { Badge, ErrorBox, IdChip, Loading, PageHeader } from '../../../shared/ui/ui';
 import { merchantBase } from '../paths';
 
-/** Loads a store and remembers it in the workspace (no list API yet). */
+/** Loads a store; the demo storefront lists the stores opened in this browser. */
 export function useStore(merchantId: string, storeId: string) {
-  const { stores, workspace } = useServices();
+  const { stores, workspace, flags } = useServices();
   const state = useAsync(() => stores.get(merchantId, storeId), [stores, merchantId, storeId]);
   useEffect(() => {
     const s = state.data;
-    if (s) workspace.rememberStore({ id: s.id, merchantId, code: s.code, name: s.name });
-  }, [state.data, merchantId, workspace]);
+    if (s && flags.demo) workspace.rememberStore({ id: s.id, merchantId, code: s.code, name: s.name });
+  }, [state.data, merchantId, workspace, flags.demo]);
   return state;
 }
 
