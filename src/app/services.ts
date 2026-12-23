@@ -6,6 +6,7 @@ import { createInventoryAdapter } from '../adapters/http/inventory/inventoryServ
 import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
 import { createPresignedUploader } from '../adapters/http/s3/uploader';
+import { createInvitationAdapter, createMemberAdapter } from '../adapters/http/stores/membersService';
 import {
   createCollectionAdapter,
   createImportUploadClient,
@@ -56,6 +57,8 @@ export function createServices(config: AppConfig): Services {
     session,
     auth,
     memberships: createMembershipAdapter(http),
+    members: createMemberAdapter(http),
+    invitations: createInvitationAdapter(http),
     storeOrders: createStoreOrderAdapter(http),
     merchants,
     stores,

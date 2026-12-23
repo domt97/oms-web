@@ -17,6 +17,7 @@ import {
   type StoreOrderList,
 } from '../../../domain/storeOrder';
 import { toAppError } from '../../../domain/errors';
+import { can } from '../../../domain/membership';
 import { formatMoney } from '../../../domain/money';
 import { useKeyset, useObservable, usePolling } from '../../../shared/lib/async';
 import { formatDateTime } from '../../../shared/lib/format';
@@ -125,7 +126,7 @@ export function StoreOrdersPage({ merchantId, storeId }: Ids) {
                         {waiting.data && !isListed(n.order.id) && ' It is no longer in the waiting list: look under Accepted or Rejected.'}
                       </>
                     )}
-                    {n.result?.order.rejectReason === 'OUT_OF_STOCK' && <CorrectStock merchantId={merchantId} storeId={storeId} readOnly={membership?.role === 'STAFF'} />}
+                    {n.result?.order.rejectReason === 'OUT_OF_STOCK' && <CorrectStock merchantId={merchantId} storeId={storeId} readOnly={membership !== undefined && !can(membership.role, 'adjustStock')} />}
                   </span>
                   <Button size="sm" variant="ghost" aria-label={`Hide the message about ${n.order.orderNumber}`} onClick={() => setNotes((all) => all.filter((x) => x !== n))}>
                     Hide

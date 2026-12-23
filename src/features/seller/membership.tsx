@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import type { StaffUser } from '../../domain/auth';
 import type { MemberStore, Membership } from '../../domain/membership';
 import { useKeyset, type PagedState } from '../../shared/lib/async';
@@ -18,6 +18,13 @@ const SellerContext = createContext<SellerData | null>(null);
 export function SellerDataProvider({ user, merchantId, children }: { user: StaffUser; merchantId: string | undefined; children: ReactNode }) {
   const { memberships } = useServices();
   const mine = useKeyset((after) => memberships.mine(after), user.userId);
+  // The user's role in this merchant may be on a later page.
+  const roleMissing = merchantId !== undefined && mine.hasMore && !mine.loading && !mine.error && !mine.items.some((m) => m.merchantId === merchantId);
+  const { loadMore } = mine;
+  useEffect(() => {
+    if (roleMissing) loadMore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roleMissing, mine.items.length]);
   const stores = useKeyset((after) => memberships.stores(merchantId ?? '', after), merchantId);
   return <SellerContext.Provider value={{ user, memberships: mine, merchantId, stores }}>{children}</SellerContext.Provider>;
 }

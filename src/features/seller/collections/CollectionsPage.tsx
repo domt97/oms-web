@@ -3,6 +3,7 @@ import { useAction, useAsync } from '../../../shared/lib/async';
 import { Link } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, Field, Input, Loading, Textarea } from '../../../shared/ui/ui';
+import { useMay } from '../access';
 import { storeBase } from '../paths';
 import { StorePage } from '../stores/storeShared';
 
@@ -17,6 +18,7 @@ export function CollectionsPage({ merchantId, storeId }: { merchantId: string; s
 function Collections({ merchantId, storeId }: { merchantId: string; storeId: string }) {
   const { collections } = useServices();
   const list = useAsync(() => collections.list(merchantId, storeId), [collections, merchantId, storeId]);
+  const mayEdit = useMay()('manageCatalog');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const create = useAction(() => collections.create(merchantId, storeId, { name: name.trim(), description: description.trim() || undefined }));
@@ -68,7 +70,7 @@ function Collections({ merchantId, storeId }: { merchantId: string; storeId: str
                     </td>
                     <td className="right">
                       <ButtonLink to={`${base}/collections/${c.id}`} size="sm">
-                        Manage products
+                        {mayEdit ? 'Manage products' : 'Show products'}
                       </ButtonLink>
                     </td>
                   </tr>
@@ -78,23 +80,25 @@ function Collections({ merchantId, storeId }: { merchantId: string; storeId: str
           </div>
         )}
       </Card>
-      <Card title="New collection">
-        <form className="stack" onSubmit={onCreate}>
-          <Field label="Name">
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} required placeholder="e.g. New arrivals" />
-          </Field>
-          <Field label="Description">
-            <Textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
-          </Field>
-          <ErrorBox error={create.error} />
-          <div>
-            <Button type="submit" variant="primary" loading={create.pending}>
-              Create collection
-            </Button>
-          </div>
-          <p className="small muted">Add products on the collection's page.</p>
-        </form>
-      </Card>
+      {mayEdit && (
+        <Card title="New collection">
+          <form className="stack" onSubmit={onCreate}>
+            <Field label="Name">
+              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} required placeholder="e.g. New arrivals" />
+            </Field>
+            <Field label="Description">
+              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
+            </Field>
+            <ErrorBox error={create.error} />
+            <div>
+              <Button type="submit" variant="primary" loading={create.pending}>
+                Create collection
+              </Button>
+            </div>
+            <p className="small muted">Add products on the collection's page.</p>
+          </form>
+        </Card>
+      )}
     </div>
   );
 }

@@ -4,11 +4,13 @@ import { useAction } from '../../../shared/lib/async';
 import { DAY_LABEL, formatDateTime } from '../../../shared/lib/format';
 import { useServices } from '../../../shared/lib/services';
 import { Button, ButtonLink, Card, ErrorBox, Toast } from '../../../shared/ui/ui';
+import { useMay } from '../access';
 import { storeBase } from '../paths';
 import { StorePage, StoreStatusBadge } from './storeShared';
 
 export function StoreOverviewPage({ merchantId, storeId }: { merchantId: string; storeId: string }) {
   const [toast, setToast] = useState<string | null>(null);
+  const may = useMay();
   return (
     <StorePage
       merchantId={merchantId}
@@ -19,9 +21,11 @@ export function StoreOverviewPage({ merchantId, storeId }: { merchantId: string;
           <a href={`/shop/${merchantId}/${storeId}`} className="btn">
             View as shopper
           </a>
-          <ButtonLink to={`${storeBase(merchantId, storeId)}/products/new`} variant="primary">
-            + Product
-          </ButtonLink>
+          {may('manageCatalog') && (
+            <ButtonLink to={`${storeBase(merchantId, storeId)}/products/new`} variant="primary">
+              + Product
+            </ButtonLink>
+          )}
         </>
       }
     >
@@ -44,6 +48,7 @@ export function StoreOverviewPage({ merchantId, storeId }: { merchantId: string;
 
 function Overview({ store, merchantId, onUpdated }: { store: Store; merchantId: string; onUpdated: (s: Store, m: string) => void }) {
   const { stores } = useServices();
+  const mayManage = useMay()('manageStore');
   const close = useAction(() => stores.close(merchantId, store.id));
   const reopen = useAction(() => stores.reopen(merchantId, store.id));
   const a = store.address;
@@ -73,7 +78,7 @@ function Overview({ store, merchantId, onUpdated }: { store: Store; merchantId: 
         <div style={{ height: 16 }} />
         <ErrorBox error={close.error ?? reopen.error} />
         <div className="row" style={{ marginTop: 8 }}>
-          {store.status === 'CLOSED' ? (
+          {!mayManage ? null : store.status === 'CLOSED' ? (
             <Button
               variant="primary"
               loading={reopen.pending}
@@ -99,7 +104,7 @@ function Overview({ store, merchantId, onUpdated }: { store: Store; merchantId: 
           )}
         </div>
       </Card>
-      <Card title="Sales" actions={<ButtonLink to={`${base}/settings`}>Edit</ButtonLink>}>
+      <Card title="Sales" actions={mayManage && <ButtonLink to={`${base}/settings`}>Edit</ButtonLink>}>
         <dl className="kv">
           <dt>Order acceptance</dt>
           <dd>{c?.autoAcceptOrder ? 'Automatic' : 'Manual'}</dd>

@@ -33,9 +33,10 @@ The import table is in `docs/architecture.md` §2. The three rules that matter m
    `app/services.ts`; features do not change. Order of replacement: `docs/architecture.md` §9.
 4. **New dependency**: avoid it (ADR 0001 in `docs/architecture.md`); if needed, add it to the allowed packages in
    `scripts/check-architecture.mjs` for the layer that may use it.
-5. **Session, 401, CSRF, tabs**: read `docs/architecture.md` §6.1 first; decisions go into `domain/auth.ts` with a test.
-   Never put a token, password or username in storage, a URL or the console.
-6. **Docs**: a new rule, port, limit or decision goes into `docs/architecture.md` in the same PR.
+5. **An action not every role may do** (BR-USR-06): add it to `domain/membership.ts` and hide it with `useMay` or `<Only>`.
+6. **Session, 401, CSRF, tabs**: read `docs/architecture.md` §6.1 first; decisions go into `domain/auth.ts` with a test.
+   Never put a token, password, username or invitation code in storage, a URL or the console.
+7. **Docs**: a new rule, port, limit or decision goes into `docs/architecture.md` in the same PR.
 
 ## Tests and checks
 

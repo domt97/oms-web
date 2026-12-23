@@ -27,3 +27,16 @@ export function pagedView<T>(of: string | undefined, answer: { of: string | unde
     more: mine,
   };
 }
+
+/** Every page, for lists that arrive in no useful order; `complete` is false when it stopped after `maxPages`. */
+export async function loadAllPages<T>(load: (after?: string) => Promise<KeysetChunk<T>>, maxPages = 10): Promise<{ items: T[]; complete: boolean }> {
+  const items: T[] = [];
+  let next: string | undefined;
+  for (let n = 0; n < maxPages; n++) {
+    const page = await load(next);
+    items.push(...page.items);
+    next = page.next;
+    if (next === undefined) return { items, complete: true };
+  }
+  return { items, complete: false };
+}
