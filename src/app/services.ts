@@ -1,12 +1,14 @@
 import { createAggregatingCatalog } from '../adapters/catalog/aggregatingCatalog';
 import { createShopDirectory } from '../adapters/catalog/shopDirectory';
-import { createHttpClient } from '../adapters/http/client';
+import { createAuthAdapter, createAuthChannel } from '../adapters/http/auth/authService';
+import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
 import { createInventoryAdapter } from '../adapters/http/inventory/inventoryService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
 import { createPresignedUploader } from '../adapters/http/s3/uploader';
 import {
   createCollectionAdapter,
   createImportUploadClient,
+  createMembershipAdapter,
   createMerchantAdapter,
   createProductAdapter,
   createStoreAdapter,
@@ -21,7 +23,11 @@ import type { AppConfig } from './config';
  * Replacing a temporary adapter (catalog, cart, orders, session) is a change here and in adapters/ only.
  */
 export function createServices(config: AppConfig): Services {
-  const http = createHttpClient({ baseUrl: config.apiBaseUrl, timeoutMs: config.httpTimeoutMs });
+  const timeoutMs = config.httpTimeoutMs;
+  const csrf = createCsrfTokens();
+  // Two clients: only the /v1 calls ask the session what a 401 means.
+  const auth = createAuthAdapter(createHttpClient({ timeoutMs, csrf }), { channel: createAuthChannel() });
+  const http = createHttpClient({ timeoutMs, csrf, session: auth.session });
 
   const merchants = createMerchantAdapter(http);
   const stores = createStoreAdapter(http);
@@ -47,6 +53,8 @@ export function createServices(config: AppConfig): Services {
     cart,
     orders,
     session,
+    auth,
+    memberships: createMembershipAdapter(http),
     merchants,
     stores,
     products,

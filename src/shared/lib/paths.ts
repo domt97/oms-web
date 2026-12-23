@@ -1,7 +1,7 @@
 // Pure path helpers (no React), shared by the router and tested directly.
 
 // Reserved prefixes — never used by app routes (they belong to the API proxy and the build):
-export const RESERVED_PREFIXES = ['/v1/', '/internal/', '/assets/'];
+export const RESERVED_PREFIXES = ['/v1/', '/auth/', '/internal/', '/assets/'];
 
 export type Params = Record<string, string>;
 

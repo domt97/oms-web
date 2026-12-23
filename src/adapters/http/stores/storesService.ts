@@ -1,11 +1,13 @@
 import type { BusinessHour } from '../../../domain/store';
-import type { CollectionPort, ImportResult, MerchantPort, ProductPort, StorePort, UpdateProductInput } from '../../../ports';
+import type { CollectionPort, ImportResult, MembershipPort, MerchantPort, ProductPort, StorePort, UpdateProductInput } from '../../../ports';
 import { AppError } from '../../../domain/errors';
 import type { HttpClient } from '../client';
 import type {
   CreateImportUploadRequest,
   ImportResultDto,
   ImportUploadResponse,
+  MembershipPageResponse,
+  MemberStorePageResponse,
   MerchantDto,
   PagedResult,
   StoreAvailabilityResponse,
@@ -34,6 +36,25 @@ export function createMerchantAdapter(http: HttpClient): MerchantPort {
   return {
     register: async (code, name) => toMerchant(await http.post<MerchantDto>(`${BASE}/merchants`, { code: code.trim(), name: name.trim() })),
     get: async (merchantId) => toMerchant(await http.get<MerchantDto>(m(merchantId))),
+  };
+}
+
+/** Keyset pages of the signed-in member's merchants and stores; 50 is the server's maximum. */
+const MEMBER_PAGE_SIZE = 50;
+
+export function createMembershipAdapter(http: HttpClient): MembershipPort {
+  return {
+    mine: async (after) => {
+      const p = await http.get<MembershipPageResponse>(`${BASE}/me/memberships`, { pageSize: MEMBER_PAGE_SIZE, after });
+      return {
+        items: p.items.map((i) => ({ memberId: i.memberId, merchantId: i.merchantId, merchantName: i.merchantName, role: i.role })),
+        next: p.nextAfter ?? undefined,
+      };
+    },
+    stores: async (merchantId, after) => {
+      const p = await http.get<MemberStorePageResponse>(`${m(merchantId)}/stores`, { pageSize: MEMBER_PAGE_SIZE, after });
+      return { items: p.items.map((i) => ({ id: i.storeId, code: i.code, name: i.name, status: i.status })), next: p.nextAfter ?? undefined };
+    },
   };
 }
 
@@ -87,7 +108,7 @@ export function createImportUploadClient(http: HttpClient): ImportUploadClient {
   return {
     // 400 = size outside 1 byte..5 MB, 404 = merchant or store: messages are shown as sent.
     requestUpload: (merchantId, storeId, sizeBytes) =>
-      http.post<ImportUploadResponse>(`${s(merchantId, storeId)}/products/import-uploads`, { sizeBytes } satisfies CreateImportUploadRequest),
+      http.post<ImportUploadResponse>(`${s(merchantId, storeId)}/products/import-uploads`, { sizeBytes } satisfies CreateImportUploadRequest, undefined, { savesNothing: true }),
     startImport: async (merchantId, storeId, fileName) => {
       // stores-service answers 200 SUCCESS, or 200 FAILED (nothing written; the rule broken, or a generic message for an
       // internal error); 4xx for the file (404 = not in the store's import folder) or a store already importing (409) —
@@ -96,11 +117,13 @@ export function createImportUploadClient(http: HttpClient): ImportUploadClient {
       try {
         const r = await http.post<ImportResultDto>(`${s(merchantId, storeId)}/products/import`, { fileName }, undefined, {
           timeoutMs: IMPORT_TIMEOUT_MS,
+          busyWithoutCode: true,
         });
         return { ok: r.status === 'SUCCESS', totalRecords: r.totalRecords, errorMessage: r.errorMessage };
       } catch (e) {
-        // 503 = the server stayed busy with other imports (the client hides 5xx text, so say it here).
-        if (e instanceof AppError && e.status === 503) throw new AppError(503, IMPORT_BUSY_MESSAGE);
+        // stores-service's own 503 (no code) = the server stayed busy with other imports; the client hides 5xx text, so say
+        // it here. A 503 with a code is the gateway's and keeps the client's text.
+        if (e instanceof AppError && e.status === 503 && e.code === undefined) throw new AppError(503, IMPORT_BUSY_MESSAGE);
         throw e;
       }
     },

@@ -3,7 +3,7 @@ import type { Customer } from '../../domain/customer';
 import { AppError } from '../../domain/errors';
 import { isValidPhone, splitIntoOrders, type Order } from '../../domain/order';
 import type { CartPort, OrderPort, SellerWorkspacePort, SessionPort, WorkspaceState } from '../../ports';
-import { createPersistentStore, isArray, isObject, newId, type PersistentStore } from './storage';
+import { createPersistentStore, isArray, isObject, newId, takeStored, type PersistentStore } from './storage';
 
 // TEMPORARY adapters until identity, cart-service and order-service exist (docs/architecture.md §1).
 
@@ -104,33 +104,30 @@ export function createLocalOrders(session: SessionPort, cart: CartPort): OrderPo
   };
 }
 
-const emptyWorkspace: WorkspaceState = { merchants: [], stores: [], closures: {} };
+const emptyWorkspace: WorkspaceState = { stores: [], closures: {} };
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return [item, ...list.filter((x) => x.id !== item.id)];
 }
 
-/** Remembers what the backend cannot list yet (stores of a merchant, closures) and the chosen merchant. */
+const isWorkspace = (v: unknown): v is WorkspaceState => isObject<WorkspaceState>(v) && Array.isArray(v.stores) && isObject(v.closures);
+
+/** Version 1 also held the merchants typed in by id; sign-in replaced them. Its key goes. */
+function fromVersion1(): WorkspaceState {
+  const old = takeStored('seller-workspace');
+  if (!isObject<Partial<WorkspaceState>>(old)) return emptyWorkspace;
+  return { stores: Array.isArray(old.stores) ? old.stores : [], closures: isObject<WorkspaceState['closures']>(old.closures) ? old.closures : {} };
+}
+
+/** Remembers what the backend cannot list yet (closures), and stores for the demo storefront. */
 export function createLocalWorkspace(): SellerWorkspacePort {
-  const store = createPersistentStore<WorkspaceState>(
-    'seller-workspace',
-    emptyWorkspace,
-    (v): v is WorkspaceState => isObject<WorkspaceState>(v) && Array.isArray((v as WorkspaceState).stores) && Array.isArray((v as WorkspaceState).merchants),
-  );
+  const store = createPersistentStore<WorkspaceState>('seller-workspace-2', emptyWorkspace, isWorkspace);
+  const old = fromVersion1();
+  if (old !== emptyWorkspace && store.get() === emptyWorkspace) store.set(old);
   return {
     get: store.get,
     subscribe: store.subscribe,
-    rememberMerchant: (m, makeCurrent = true) =>
-      store.update((s) => ({ ...s, merchants: upsert(s.merchants, m), currentMerchantId: makeCurrent ? m.id : s.currentMerchantId })),
-    forgetMerchant: (id) =>
-      store.update((s) => ({
-        ...s,
-        merchants: s.merchants.filter((m) => m.id !== id),
-        stores: s.stores.filter((x) => x.merchantId !== id),
-        currentMerchantId: s.currentMerchantId === id ? undefined : s.currentMerchantId,
-      })),
     rememberStore: (st) => store.update((s) => ({ ...s, stores: upsert(s.stores, st) })),
-    forgetStore: (id) => store.update((s) => ({ ...s, stores: s.stores.filter((x) => x.id !== id) })),
-    rememberClosure: (a) => store.update((s) => ({ ...s, closures: { ...(s.closures ?? {}), [a.storeId]: upsert(s.closures?.[a.storeId] ?? [], a) } })),
+    rememberClosure: (a) => store.update((s) => ({ ...s, closures: { ...s.closures, [a.storeId]: upsert(s.closures[a.storeId] ?? [], a) } })),
   };
 }

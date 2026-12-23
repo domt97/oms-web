@@ -45,7 +45,7 @@ export interface StoreDetailResponse {
   merchantId: string;
   name: string;
   code: string;
-  ownerId: string;
+  ownerId?: string | null;
   email?: string | null;
   phone?: string | null;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'CLOSED';
@@ -179,4 +179,14 @@ export interface UpdateStoreProductRequest {
     status: 'ACTIVE' | 'INACTIVE';
   }>;
   images: Array<{ imageUrl: string; displayOrder: number }>;
+}
+
+export interface MembershipPageResponse {
+  items: Array<{ memberId: string; merchantId: string; merchantName: string; role: 'OWNER' | 'MANAGER' | 'STAFF' }>;
+  nextAfter?: string | null;
+}
+
+export interface MemberStorePageResponse {
+  items: Array<{ storeId: string; code: string; name: string; status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'CLOSED' }>;
+  nextAfter?: string | null;
 }

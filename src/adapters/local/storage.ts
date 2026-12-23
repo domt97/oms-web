@@ -1,7 +1,7 @@
 import type { Observable } from '../../ports';
 
 // Browser storage for TEMPORARY adapters only. Keys are versioned (oms-web:v1:...): change the version
-// and add a migration when the stored shape changes. Every access is guarded: storage may be unavailable
+// (or, for one store, its name) and add a migration when the stored shape changes. Every access is guarded: storage may be unavailable
 // (private mode, blocked site data) — the store then lives in memory only. Other tabs' writes are picked up
 // through the `storage` event.
 
@@ -59,6 +59,18 @@ export function createPersistentStore<T>(name: string, initial: T, isValid: (v: 
       return () => listeners.delete(listener);
     },
   };
+}
+
+/** Reads and removes a value of an older version, for a migration. */
+export function takeStored(name: string): unknown {
+  try {
+    const raw = globalThis.localStorage?.getItem(KEY_PREFIX + name);
+    if (!raw) return undefined;
+    globalThis.localStorage.removeItem(KEY_PREFIX + name);
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
 }
 
 export const isArray = <T>(v: unknown): v is T[] => Array.isArray(v);

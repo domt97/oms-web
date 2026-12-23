@@ -15,7 +15,7 @@ import {
   type ProductForm,
   type SkuFormRow,
 } from '../../../domain/productForm';
-import { useAction, useAsync } from '../../../shared/lib/async';
+import { useAction, useAsync, useMounted } from '../../../shared/lib/async';
 import { PRODUCT_STATUS_LABEL } from '../../../shared/lib/format';
 import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
@@ -45,6 +45,7 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
   const [form, setForm] = useState<ProductForm>(() => toEditForm(product));
   const [conflict, setConflict] = useState<'stale' | 'code-in-use' | 'unknown' | null>(null);
   // A 409 is either a stale version or a SKU code used by another product: compare versions, never parse the text.
+  const mounted = useMounted();
   const save = useAction(async (f: ProductForm) => {
     try {
       return await products.update(merchantId, storeId, product.id, toUpdateInput(product, f));
@@ -74,7 +75,7 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
     e.preventDefault();
     setConflict(null);
     const saved = await save.run(form);
-    if (saved) navigate(`${base}/products/${saved.id}`);
+    if (saved && mounted()) navigate(`${base}/products/${saved.id}`);
   };
 
   const reloadLatest = async () => {

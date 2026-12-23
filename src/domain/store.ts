@@ -40,7 +40,8 @@ export interface Store {
   merchantId: string;
   name: string;
   code: string;
-  ownerId: string;
+  /** Null once stores-service drops it (oms-workspace open question 31). */
+  ownerId: string | null;
   email?: string | null;
   phone?: string | null;
   status: StoreStatus;

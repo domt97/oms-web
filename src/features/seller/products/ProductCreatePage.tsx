@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CURRENCY, formatMoney } from '../../../domain/money';
 import { PRODUCT_LIMITS, productFormProblems } from '../../../domain/productForm';
 import type { CreateProductInput } from '../../../ports';
-import { useAction } from '../../../shared/lib/async';
+import { useAction, useMounted } from '../../../shared/lib/async';
 import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, ErrorBox, Field, Input, PageHeader, Textarea } from '../../../shared/ui/ui';
@@ -23,6 +23,7 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
   const [images, setImages] = useState<string[]>(['']);
   const [skus, setSkus] = useState<SkuRow[]>([emptySku()]);
   const [showProblems, setShowProblems] = useState(false);
+  const mounted = useMounted();
   const create = useAction((input: CreateProductInput) => products.create(merchantId, storeId, input));
   const base = storeBase(merchantId, storeId);
   const setSku = (i: number, patch: Partial<SkuRow>) => setSkus((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -51,7 +52,7 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
         .filter(Boolean)
         .map((imageUrl, displayOrder) => ({ imageUrl, displayOrder })),
     });
-    if (p) navigate(`${base}/products/${p.id}`);
+    if (p && mounted()) navigate(`${base}/products/${p.id}`);
   };
 
   return (

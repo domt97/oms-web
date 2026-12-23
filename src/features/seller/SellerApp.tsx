@@ -1,14 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { useObservable } from '../../shared/lib/async';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { accountError, sellerView, type AuthState, type StaffUser } from '../../domain/auth';
+import { retryLoadsAfterSignIn, useAction, useObservable } from '../../shared/lib/async';
 import { Link, matchPath, navigate, NavLink, Redirect, Routes, useLocation, type Route } from '../../shared/lib/router';
 import { useServices } from '../../shared/lib/services';
 import { BoxIcon, ExternalIcon, HomeIcon, LayersIcon, PauseIcon, SettingsIcon, StoreIcon } from '../../shared/ui/icons';
-import { Empty } from '../../shared/ui/ui';
+import { Button, Empty, ErrorBox, Loading } from '../../shared/ui/ui';
+import { ChangePasswordPage } from './account/ChangePasswordPage';
+import { SignInForm } from './account/SignInForm';
+import { SignUpForm } from './account/SignUpForm';
 import { CollectionDetailPage } from './collections/CollectionDetailPage';
 import { CollectionsPage } from './collections/CollectionsPage';
 import { MerchantHomePage } from './merchants/MerchantHomePage';
 import { storeBase } from './paths';
-import { MerchantsPage } from './merchants/MerchantsPage';
+import { SellerDataProvider, useMemberships, useMerchant, useStaffUser } from './membership';
+import { MerchantsPage, SellerHome } from './merchants/MerchantsPage';
 import { ProductCreatePage } from './products/ProductCreatePage';
 import { ProductDetailPage } from './products/ProductDetailPage';
 import { ProductEditPage } from './products/ProductEditPage';
@@ -21,7 +26,15 @@ import { StoreSettingsPage } from './stores/StoreSettingsPage';
 const M = '/seller/m/:merchantId';
 const S = `${M}/s/:storeId`;
 
+const SIGN_IN = '/seller/sign-in';
+const SIGN_UP = '/seller/sign-up';
+
 const routes: Route[] = [
+  { path: '/seller', render: () => <SellerHome /> },
+  // Signed in already (or just now):
+  { path: SIGN_IN, render: () => <Redirect to="/seller" /> },
+  { path: SIGN_UP, render: () => <Redirect to="/seller" /> },
+  { path: '/seller/change-password', render: () => <ChangePasswordPage /> },
   { path: '/seller/merchants', render: () => <MerchantsPage /> },
   { path: M, render: (p) => <MerchantHomePage merchantId={p.merchantId} /> },
   { path: `${M}/stores/new`, render: (p) => <StoreCreatePage merchantId={p.merchantId} /> },
@@ -36,38 +49,144 @@ const routes: Route[] = [
   { path: `${S}/closures`, render: (p) => <StoreClosuresPage merchantId={p.merchantId} storeId={p.storeId} /> },
 ];
 
+/**
+ * The guard: nothing but the account forms until someone is signed in. For the user's convenience only, the server
+ * authorises every call. Signed out, the form is shown at whatever URL was opened, so there is no return address to check.
+ */
 export function SellerApp() {
-  const { workspace } = useServices();
+  const { auth } = useServices();
+  const state = useObservable(auth);
+  const view = sellerView(state);
+
+  // Another tab may have signed out, or signed in as someone else.
+  useEffect(() => {
+    void auth.refresh();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void auth.refresh();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [auth]);
+
+  useLeaveOldPages(state);
+
+  return (
+    <>
+      {view.show === 'loading' && <Loading />}
+      {view.show === 'unavailable' && state.status === 'unavailable' && (
+        <div className="sf-auth stack">
+          <ErrorBox error={state.error} title="Cannot check whether you are signed in" />
+          <div>
+            <Button onClick={() => void auth.refresh()}>Try again</Button>
+          </div>
+        </div>
+      )}
+      {view.show === 'signIn' && state.status === 'signedOut' && <AccountForms state={state} />}
+      {/* Expired: the pages stay mounted, unseen, so a half-filled form survives for the same user. */}
+      {view.pagesOf && (
+        <div key={view.pagesOf.userId} hidden={view.hidden} inert={view.hidden}>
+          <SellerPages user={view.pagesOf} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** After a sign-out, or when someone else signs in, the URL of the previous user's page is left too. */
+function useLeaveOldPages(state: AuthState) {
+  const last = useRef<string | undefined>(undefined);
+  const expired = useRef(false);
+  useEffect(() => {
+    if (state.status === 'signedOut') {
+      expired.current = state.reason === 'expired';
+      if (!expired.current && state.reason !== 'none') navigate(SIGN_IN, { replace: true });
+    } else if (state.status === 'signedIn') {
+      const { userId } = state.user;
+      if (last.current !== undefined && last.current !== userId) navigate('/seller', { replace: true });
+      else if (expired.current) retryLoadsAfterSignIn();
+      expired.current = false;
+      last.current = userId;
+    }
+  }, [state]);
+}
+
+function AccountForms({ state }: { state: Extract<AuthState, { status: 'signedOut' }> }) {
   const { path } = useLocation();
+  // In memory, not in the URL: a username is personal data.
+  const [created, setCreated] = useState<string>();
+  return (
+    <main>
+      {path === SIGN_UP && state.reason !== 'expired' ? (
+        <SignUpForm
+          onCreated={(username) => {
+            setCreated(username);
+            navigate(SIGN_IN);
+          }}
+        />
+      ) : (
+        <SignInForm
+          key={created ?? ''}
+          reason={state.reason}
+          othersMayBeSignedIn={state.othersMayBeSignedIn}
+          initialUsername={created ?? state.heldUser?.displayName ?? ''}
+          created={created !== undefined}
+        />
+      )}
+    </main>
+  );
+}
+
+function SellerPages({ user }: { user: StaffUser }) {
+  const { path } = useLocation();
+  const { merchantId } = useCurrentIds();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     setMenuOpen(false);
   }, [path]);
 
-  if (path === '/seller' || path === '/seller/') {
-    const current = workspace.get().currentMerchantId;
-    return <Redirect to={current ? `/seller/m/${current}` : '/seller/merchants'} />;
-  }
-
   return (
-    <div className="sc">
-      <Sidebar open={menuOpen} />
-      <div className="sc-main">
-        <header className="sc-top">
-          <button type="button" className="btn btn-sm sc-menu-btn" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="sc-side">
-            Menu
-          </button>
-          <MerchantBadge />
-          <span className="spacer" />
-          <a href="/" className="btn btn-sm">
-            <ExternalIcon size={16} /> <span className="hide-sm">View storefront</span>
-          </a>
-        </header>
-        <main className="sc-content" id="main">
-          <Routes routes={routes} fallback={<Empty>Page not found. <Link to="/seller">Back to the Seller Centre</Link>.</Empty>} />
-        </main>
+    <SellerDataProvider user={user} merchantId={merchantId}>
+      <div className="sc">
+        <Sidebar open={menuOpen} />
+        <div className="sc-main">
+          <header className="sc-top">
+            <button type="button" className="btn btn-sm sc-menu-btn" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="sc-side">
+              Menu
+            </button>
+            <MerchantBadge />
+            <span className="spacer" />
+            <a href="/" className="btn btn-sm">
+              <ExternalIcon size={16} /> <span className="hide-sm">View storefront</span>
+            </a>
+            <AccountLinks />
+          </header>
+          <main className="sc-content" id="main">
+            <Routes routes={routes} fallback={<Empty>Page not found. <Link to="/seller">Back to the Seller Centre</Link>.</Empty>} />
+          </main>
+        </div>
       </div>
-    </div>
+    </SellerDataProvider>
+  );
+}
+
+function AccountLinks() {
+  const { auth } = useServices();
+  const user = useStaffUser();
+  const signOut = useAction(auth.logout);
+  return (
+    <>
+      <Link to="/seller/change-password" className="small" title="Your account: password, sign out everywhere">
+        {user.displayName}
+      </Link>
+      <Button size="sm" loading={signOut.pending} onClick={() => void signOut.run()}>
+        Sign out
+      </Button>
+      {signOut.error && <ErrorBox error={accountError('signOut', signOut.error)} />}
+    </>
   );
 }
 
@@ -79,27 +198,25 @@ function useCurrentIds() {
 }
 
 function MerchantBadge() {
-  const { workspace } = useServices();
-  const ws = useObservable(workspace);
-  const { merchantId } = useCurrentIds();
-  const m = ws.merchants.find((x) => x.id === merchantId);
-  if (!m) return <strong>Seller Centre</strong>;
+  const memberships = useMemberships();
+  const { membership } = useMerchant();
+  if (!membership) return <strong>Seller Centre</strong>;
   return (
     <div className="row">
       <span className="muted hide-sm">Merchant</span>
-      <strong>{m.name}</strong>
-      <Link to="/seller/merchants" className="small">
-        Switch
-      </Link>
+      <strong>{membership.merchantName}</strong>
+      {(memberships.items.length > 1 || memberships.hasMore) && (
+        <Link to="/seller/merchants" className="small">
+          Switch
+        </Link>
+      )}
     </div>
   );
 }
 
 function Sidebar({ open }: { open: boolean }) {
-  const { workspace } = useServices();
-  const ws = useObservable(workspace);
   const { merchantId, storeId } = useCurrentIds();
-  const stores = ws.stores.filter((s) => s.merchantId === merchantId);
+  const { stores } = useMerchant();
 
   const item = (to: string, icon: ReactNode, label: string, exact = false) => (
     <NavLink to={to} className="sc-nav" exact={exact}>
@@ -122,6 +239,7 @@ function Sidebar({ open }: { open: boolean }) {
             <span className="sc-group-title">Merchant</span>
             {item(`/seller/m/${merchantId}`, <HomeIcon size={18} />, 'Stores', true)}
             {item(`/seller/m/${merchantId}/stores/new`, <StoreIcon size={18} />, 'New store', true)}
+            {item('/seller/merchants', <LayersIcon size={18} />, 'All merchants', true)}
           </nav>
 
           <div className="sc-store-pick">
@@ -131,13 +249,15 @@ function Sidebar({ open }: { open: boolean }) {
               value={storeId ?? ''}
               onChange={(e) => e.target.value && navigate(storeBase(merchantId, e.target.value))}
             >
-              <option value="">{stores.length ? 'Choose a store…' : 'No stores yet'}</option>
-              {stores.map((s) => (
+              <option value="">{stores.items.length ? 'Choose a store…' : stores.loaded ? 'No stores yet' : 'Stores not loaded'}</option>
+              {storeId && !stores.items.some((s) => s.id === storeId) && <option value={storeId}>This store</option>}
+              {stores.items.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
             </select>
+            {stores.hasMore && <Link to={`/seller/m/${merchantId}`}>More stores…</Link>}
           </div>
 
           {storeId && (
@@ -152,7 +272,7 @@ function Sidebar({ open }: { open: boolean }) {
           )}
         </>
       ) : (
-        <nav className="sc-group">{item('/seller/merchants', <HomeIcon size={18} />, 'Choose merchant')}</nav>
+        <nav className="sc-group">{item('/seller/merchants', <HomeIcon size={18} />, 'Your merchants')}</nav>
       )}
     </aside>
   );

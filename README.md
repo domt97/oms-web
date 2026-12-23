@@ -5,7 +5,7 @@ Browser front end of the OMS marketplace (React 19 + TypeScript + Vite), in Engl
 | App | URL | For |
 |-----|-----|-----|
 | **Storefront** | `/` | Shoppers: home feed, search, shops, product, cart across shops, checkout (one order per shop), my orders |
-| **Seller Centre** | `/seller` | Merchants: register, stores, products & stock, collections, settings & hours, closures |
+| **Seller Centre** | `/seller` | Merchant staff (sign-in needed): register, stores, products & stock, collections, settings & hours, closures |
 
 Architecture, rules and limits: **[docs/architecture.md](docs/architecture.md)**. System docs: [`oms-workspace`](https://github.com/domt97/oms-workspace).
 
@@ -16,13 +16,14 @@ npm install
 npm run dev            # http://localhost:5173  (Seller Centre: http://localhost:5173/seller)
 ```
 
-Start the backends first (`development` infra, then stores-service and inventory-service with the `localdev` profile).
-The dev server proxies `/v1/store/` → `:8048` and `/v1/inventory/` → `:8058`, so the API needs no CORS setup. The product
+Start the backends first (`development` infra with Keycloak and Redis, then stores-service, inventory-service, auth-service
+and oms-gateway with the `localdev` profile). The dev server proxies `/v1/` and `/auth/` → oms-gateway `:8078`, so the API
+needs no CORS setup; it must run on port 5173, the only origin the gateway accepts locally. The product
 import uploads the file straight to LocalStack (`http://localhost:4566`) with a presigned URL; the `development` Terraform
 allows that origin (`web_origins`). Other hosts:
 copy `.env.example` to `.env`.
 
-Try it: open `/seller`, register a merchant, create a store and a product, press **Refresh** until stock appears,
+Try it: open `/seller`, create an account and sign in, register a merchant, create a store and a product, press **Refresh** until stock appears,
 receive some stock, then open `/` — the shop and product are listed (demo mode), sign in with any name and a
 Vietnamese phone number, add to cart and check out.
 
@@ -38,17 +39,17 @@ Vietnamese phone number, add to cart and check out.
 
 ## Deploying `dist/`
 
-Serve it behind a reverse proxy that routes `/v1/store/` and `/v1/inventory/` to the services and returns
-`index.html` for unknown paths **except** `/v1/*`. Set `VITE_STOREFRONT_DEMO=false` and list real shops in
+Serve it behind a reverse proxy that routes `/v1/` and `/auth/` to oms-gateway (same origin) and returns
+`index.html` for unknown paths **except** these two. Set `VITE_STOREFRONT_DEMO=false` and list real shops in
 `storefront-shops.json` (`{"shops": [{"merchantId": "…", "storeId": "…", "name": "…"}]}`).
 
 ## What is real and what is temporary
 
 | Real (backend) | Temporary (front end, replaceable behind a port) |
 |----------------|--------------------------------------------------|
-| Merchants, stores, settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
+| Staff sign-in, sign-up, change password; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
 | | Categories: static list |
 | | Shopper sign-in, cart and orders: kept in the browser; checkout does not reserve stock or notify shops |
-| | Seller "lists" of stores and closures: remembered in the browser (no list APIs yet) |
+| | Seller list of closures: remembered in the browser (no list API yet) |
 
 Backend gaps the UI works around are listed in `docs/architecture.md` §1 and §4.

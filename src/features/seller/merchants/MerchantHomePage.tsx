@@ -1,32 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { useAction, useAsync, useObservable } from '../../../shared/lib/async';
+import { useAsync } from '../../../shared/lib/async';
 import { formatDateTime } from '../../../shared/lib/format';
-import { Link, navigate } from '../../../shared/lib/router';
+import { Link } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
-import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, Field, IdChip, Input, Loading, PageHeader } from '../../../shared/ui/ui';
+import { Badge, Button, ButtonLink, Card, Empty, ErrorBox, IdChip, Loading, PageHeader } from '../../../shared/ui/ui';
+import { useMerchant } from '../membership';
 import { storeBase } from '../paths';
+import { StoreStatusBadge } from '../stores/storeShared';
 
 export function MerchantHomePage({ merchantId }: { merchantId: string }) {
-  const { merchants, stores, workspace } = useServices();
+  const { merchants } = useServices();
   const merchant = useAsync(() => merchants.get(merchantId), [merchants, merchantId]);
-  const ws = useObservable(workspace);
-  const myStores = ws.stores.filter((s) => s.merchantId === merchantId);
-
-  useEffect(() => {
-    const m = merchant.data;
-    if (m) workspace.rememberMerchant({ id: m.id, code: m.code, name: m.name });
-  }, [merchant.data, workspace]);
-
-  const [storeId, setStoreId] = useState('');
-  const open = useAction((id: string) => stores.get(merchantId, id));
-  const onOpen = async (e: FormEvent) => {
-    e.preventDefault();
-    const s = await open.run(storeId.trim());
-    if (s) {
-      workspace.rememberStore({ id: s.id, merchantId, code: s.code, name: s.name });
-      navigate(storeBase(merchantId, s.id));
-    }
-  };
+  const { stores } = useMerchant();
 
   if (merchant.loading && !merchant.data) return <Loading />;
   if (merchant.error)
@@ -58,36 +42,46 @@ export function MerchantHomePage({ merchantId }: { merchantId: string }) {
           </ButtonLink>
         }
       />
-      <Card title="Stores" actions={<span className="small muted">{myStores.length} in this browser</span>} pad={false}>
-        {myStores.length === 0 ? (
+      <Card title="Stores" pad={false}>
+        {stores.error && (
+          <div className="card-body stack">
+            <ErrorBox error={stores.error} title={stores.error.isNotFound ? 'You are not a member of this merchant' : 'Could not load your stores'} />
+            {!stores.error.isNotFound && (
+              <div>
+                <Button onClick={stores.reload}>Try again</Button>
+              </div>
+            )}
+          </div>
+        )}
+        {!stores.loaded && !stores.error && <Loading />}
+        {stores.loaded && stores.items.length === 0 && (
           <Empty>
-            No stores yet. <Link to={`/seller/m/${merchantId}/stores/new`}>Create your first store</Link> or open one by ID below.
+            No stores yet. <Link to={`/seller/m/${merchantId}/stores/new`}>Create your first store</Link>.
           </Empty>
-        ) : (
+        )}
+        {stores.items.length > 0 && (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Code</th>
                   <th>Name</th>
+                  <th>Status</th>
                   <th>ID</th>
-                  <th />
                 </tr>
               </thead>
               <tbody>
-                {myStores.map((s) => (
+                {stores.items.map((s) => (
                   <tr key={s.id}>
                     <td className="mono">{s.code}</td>
                     <td>
                       <Link to={storeBase(merchantId, s.id)}>{s.name}</Link>
                     </td>
                     <td>
-                      <IdChip id={s.id} />
+                      <StoreStatusBadge status={s.status} />
                     </td>
-                    <td className="right">
-                      <Button size="sm" variant="ghost" onClick={() => workspace.forgetStore(s.id)}>
-                        Hide
-                      </Button>
+                    <td>
+                      <IdChip id={s.id} />
                     </td>
                   </tr>
                 ))}
@@ -95,22 +89,13 @@ export function MerchantHomePage({ merchantId }: { merchantId: string }) {
             </table>
           </div>
         )}
-      </Card>
-      <div style={{ height: 16 }} />
-      <Card title="Open a store by ID">
-        <form className="row" onSubmit={onOpen} style={{ alignItems: 'flex-end' }}>
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <Field label="Store ID">
-              <Input value={storeId} onChange={(e) => setStoreId(e.target.value)} placeholder="xxxxxxxx-xxxx-…" required />
-            </Field>
+        {stores.hasMore && (
+          <div className="card-body">
+            <Button onClick={stores.loadMore} loading={stores.loading}>
+              Show more
+            </Button>
           </div>
-          <Button type="submit" loading={open.pending}>
-            Open
-          </Button>
-        </form>
-        <div style={{ height: 8 }} />
-        <ErrorBox error={open.error} />
-        <p className="small muted">The backend cannot list a merchant's stores yet, so this list shows stores created or opened in this browser.</p>
+        )}
       </Card>
     </>
   );
