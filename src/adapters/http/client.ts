@@ -42,8 +42,10 @@ const NOT_SENT_AGAIN: Record<SenderNow, string> = {
   same: 'The server did not accept your session. Nothing was done. Try again.',
 };
 export const OUTCOME_UNKNOWN_MESSAGE = 'It may have been saved all the same: check before you try again.';
+/** The same for a call with an idempotency key. */
+export const SEND_AGAIN_MESSAGE = 'Send it again: the same change counts once.';
 
-/** Answers of a write that say it was not executed. */
+/** Answers of a write that say it was not executed. Not STOCK_BUSY: that one promises nothing. */
 const NOT_EXECUTED = new Set(['AUTH_UNAVAILABLE', 'MEMBER_BUSY', 'ORDER_BUSY']);
 
 /** A GET answered 503 with a wait this short is repeated once (a password change of this user is running). */
@@ -57,6 +59,8 @@ export interface RequestOptions {
   savesNothing?: boolean;
   /** This endpoint answers 503 without a code before it starts: nothing was written (the product import). */
   busyWithoutCode?: boolean;
+  /** Sent as `Idempotency-Key`, on every repeat too: the server counts the write once. */
+  idempotencyKey?: string;
 }
 
 export interface HttpClient {
@@ -143,7 +147,8 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 
   async function send<T>(method: string, path: string, body: unknown, query: Query | undefined, callOptions: RequestOptions | undefined): Promise<T> {
     const write = method !== 'GET' && !callOptions?.savesNothing;
-    const noAnswer = (message: string) => new AppError(0, write ? `${message} ${OUTCOME_UNKNOWN_MESSAGE}` : message, [], { outcomeUnknown: write });
+    const unknownText = callOptions?.idempotencyKey ? SEND_AGAIN_MESSAGE : OUTCOME_UNKNOWN_MESSAGE;
+    const noAnswer = (message: string) => new AppError(0, write ? `${message} ${unknownText}` : message, [], { outcomeUnknown: write });
     const csrf = method !== 'GET' ? options.csrf?.current() : undefined;
     const id = requestId();
     const controller = new AbortController();
@@ -156,6 +161,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
           Accept: 'application/json',
           'X-Request-Id': id,
           ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
+          ...(callOptions?.idempotencyKey ? { 'Idempotency-Key': callOptions.idempotencyKey } : {}),
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -200,7 +206,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
       if (status < 500) throw new AppError(status, err.error || fallback, err.errors ?? [], info);
       if (code !== undefined && NOT_EXECUTED.has(code)) throw new AppError(status, 'The system is busy. Nothing was saved. Try again in a moment.', [], info);
       const outcomeUnknown = write && !(callOptions?.busyWithoutCode && status === 503 && code === undefined);
-      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)})${outcomeUnknown ? `. ${OUTCOME_UNKNOWN_MESSAGE}` : ''}`, [], { ...info, outcomeUnknown, requestId: id.slice(0, 8) });
+      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)})${outcomeUnknown ? `. ${unknownText}` : ''}`, [], { ...info, outcomeUnknown, requestId: id.slice(0, 8) });
     }
     return data as T;
   }

@@ -4,7 +4,7 @@ import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem } from '../../../domain/sta
 import { useAction } from '../../../shared/lib/async';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, ErrorBox, Field, IdChip, Input, PageHeader } from '../../../shared/ui/ui';
-import { useStaffUser } from '../membership';
+import { useConfirmLosingChanges, useStaffUser } from '../membership';
 import { FieldProblem } from './SignUpForm';
 
 /**
@@ -14,6 +14,7 @@ import { FieldProblem } from './SignUpForm';
 export function ChangePasswordPage() {
   const { auth } = useServices();
   const user = useStaffUser();
+  const mayForget = useConfirmLosingChanges();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -26,6 +27,7 @@ export function ChangePasswordPage() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!mayForget()) return; // the change may end this session
     setDone(undefined);
     setCurrent('');
     setNext('');
@@ -73,7 +75,7 @@ export function ChangePasswordPage() {
             <div className="row">
               {confirming ? (
                 <>
-                  <Button variant="danger" loading={everywhere.pending} onClick={() => void everywhere.run()}>
+                  <Button variant="danger" loading={everywhere.pending} onClick={() => mayForget() && void everywhere.run()}>
                     Yes, sign out everywhere
                   </Button>
                   <Button variant="ghost" onClick={() => setConfirming(false)}>

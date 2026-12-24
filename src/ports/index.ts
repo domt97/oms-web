@@ -4,7 +4,8 @@
 import type { CartLine, LineCheck } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Customer } from '../domain/customer';
-import type { Inventory, StockBySku, StockMovement, StockMovementType } from '../domain/inventory';
+import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
+import type { StockChange } from '../domain/stockAdjustment';
 import type { AuthState, PasswordChange } from '../domain/auth';
 import type { GrantedRole, Invitation, Member, NewInvitation } from '../domain/members';
 import type { MemberStore, Membership } from '../domain/membership';
@@ -64,6 +65,12 @@ export interface CatalogPort {
 /** Where the storefront's shop list comes from until a public catalog exists. */
 export interface ShopDirectoryPort {
   list(): Promise<ShopRef[]>;
+}
+
+/** The one stock read open to shoppers (no session). Only the catalog uses it. */
+export interface ShopperStockPort {
+  /** Empty when the product has no inventory record. */
+  byProduct(productId: string): Promise<Inventory[]>;
 }
 
 export interface CategoryPort {
@@ -219,10 +226,14 @@ export interface CollectionPort {
   removeProducts(merchantId: string, storeId: string, collectionId: string, productIds: string[]): Promise<Collection>;
 }
 
+/** A store's stock for the merchant's members. Rejects with 404 when the user may not act for the store. */
 export interface InventoryPort {
-  byProduct(productId: string): Promise<Inventory[]>;
-  adjust(inventoryId: string, input: { merchantId: string; storeId: string; type: StockMovementType; quantity: number; reason?: string }): Promise<Inventory>;
-  movements(inventoryId: string): Promise<StockMovement[]>;
+  /** One per SKU; empty when the product has none. */
+  byProduct(merchantId: string, storeId: string, productId: string): Promise<Inventory[]>;
+  /** Newest first. */
+  movements(merchantId: string, storeId: string, inventoryId: string, after?: string): Promise<KeysetPage<StockMovement>>;
+  /** Counts once per `key`, a UUID; `domain/stockAdjustment.ts` says when a new one may be taken. */
+  adjust(merchantId: string, storeId: string, inventoryId: string, change: StockChange, key: string): Promise<Inventory>;
 }
 
 export interface RememberedStore {

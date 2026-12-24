@@ -4,10 +4,10 @@ import type { Page, Product, ProductSummary } from '../domain/catalog';
 import { AppError } from '../domain/errors';
 import type { Inventory } from '../domain/inventory';
 import type { Store } from '../domain/store';
-import type { InventoryPort, ProductPort, ShopDirectoryPort, StorePort } from '../ports';
+import type { ProductPort, ShopDirectoryPort, ShopperStockPort, StorePort } from '../ports';
 import { createAggregatingCatalog, mapLimited } from './catalog/aggregatingCatalog';
 import { createHttpClient, type HttpClient } from './http/client';
-import { createInventoryAdapter } from './http/inventory/inventoryService';
+import { createShopperStockAdapter } from './http/inventory/inventoryService';
 import { toPage, toProduct, toStore, toSummary } from './http/stores/mappers';
 import { createProductImportAdapter } from './http/productImport';
 import {
@@ -313,7 +313,7 @@ describe('stores-service collection and product adapters', () => {
   });
 });
 
-describe('inventory adapter', () => {
+describe('shopper stock adapter', () => {
   const http = (fail: number) =>
     ({
       get: async () => {
@@ -321,10 +321,10 @@ describe('inventory adapter', () => {
       },
     }) as unknown as HttpClient;
   it('reads a 404 for a product as "no inventory record" (BR-CAT-04)', async () => {
-    assert.deepEqual(await createInventoryAdapter(http(404)).byProduct('p'), []);
+    assert.deepEqual(await createShopperStockAdapter(http(404)).byProduct('p'), []);
   });
   it('keeps other errors as errors', async () => {
-    await assert.rejects(createInventoryAdapter(http(503)).byProduct('p'), (e: AppError) => e.status === 503);
+    await assert.rejects(createShopperStockAdapter(http(503)).byProduct('p'), (e: AppError) => e.status === 503);
   });
 });
 
@@ -362,12 +362,12 @@ function fakes(opts: { shops: string[]; failingStore?: string; failingList?: str
       throw new AppError(404, 'gone');
     },
   } as unknown as ProductPort;
-  const inventory = {
+  const stock: ShopperStockPort = {
     byProduct:
       opts.inventory ??
       (async (): Promise<Inventory[]> => [{ id: 'i', productId: 'p', sku: 'K', merchantId: 'm1', storeId: 's', quantity: 9, reservedQuantity: 7, availableQuantity: 2, status: 'ACTIVE', updatedAt: '' }]),
-  } as unknown as InventoryPort;
-  return { calls, catalog: createAggregatingCatalog({ directory, stores, products, inventory }, { maxShops: 3, concurrency: 2 }) };
+  };
+  return { calls, catalog: createAggregatingCatalog({ directory, stores, products, stock }, { maxShops: 3, concurrency: 2 }) };
 }
 
 describe('aggregating catalog (temporary storefront read model)', () => {

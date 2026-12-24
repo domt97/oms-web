@@ -2,7 +2,7 @@ import { createAggregatingCatalog } from '../adapters/catalog/aggregatingCatalog
 import { createShopDirectory } from '../adapters/catalog/shopDirectory';
 import { createAuthAdapter, createAuthChannel } from '../adapters/http/auth/authService';
 import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
-import { createInventoryAdapter } from '../adapters/http/inventory/inventoryService';
+import { createInventoryAdapter, createShopperStockAdapter } from '../adapters/http/inventory/inventoryService';
 import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
 import { createPresignedUploader } from '../adapters/http/s3/uploader';
@@ -43,7 +43,7 @@ export function createServices(config: AppConfig): Services {
     configUrl: config.storefrontShopsUrl,
     demoWorkspace: config.storefrontDemo ? workspace : undefined,
   });
-  const catalog = createAggregatingCatalog({ directory, stores, products, inventory });
+  const catalog = createAggregatingCatalog({ directory, stores, products, stock: createShopperStockAdapter(http) });
 
   const session = createLocalSession();
   const cart = createLocalCart(session);

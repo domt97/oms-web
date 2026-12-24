@@ -49,6 +49,11 @@ export interface Inventory {
   updatedAt: string;
 }
 
+/** The list with a saved row put in, unless a later read already has a newer one. */
+export function withSaved(list: Inventory[], saved: Inventory): Inventory[] {
+  return list.map((i) => (i.id === saved.id && !(Date.parse(i.updatedAt) > Date.parse(saved.updatedAt)) ? saved : i));
+}
+
 export interface StockMovement {
   id: number;
   inventoryId: string;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DependencyList } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DependencyList, type Dispatch, type SetStateAction } from 'react';
 import { toAppError, type AppError } from '../../domain/errors';
 import type { Observable } from '../../ports';
 import { pagedView, type MorePages } from './keyset';
@@ -11,7 +11,7 @@ export interface AsyncState<T> {
   error: AppError | undefined;
   loading: boolean;
   reload: () => void;
-  setData: (data: T) => void;
+  setData: Dispatch<SetStateAction<T | undefined>>;
 }
 
 const failedLoads = new Set<() => void>();
