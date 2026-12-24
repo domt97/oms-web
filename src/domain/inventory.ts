@@ -65,6 +65,47 @@ export interface StockMovement {
   createdAt: string;
 }
 
+/** Stock on hand after a change; without a `movement`: before the first one shown. */
+export interface StockPoint {
+  onHand: number;
+  movement?: StockMovement;
+}
+
+/**
+ * Stock on hand after each of the last `max` changes, oldest first, counted back from the current number. `movements` are
+ * the newest ones, newest first, and must be as old as `onHand`. Holds do not change the stock on hand (BR-INV-05).
+ * Undefined when there is nothing to show, or when it does not add up: an unknown type, or a stock below 0.
+ */
+export function stockTrend(movements: StockMovement[], onHand: number, max = 5): StockPoint[] | undefined {
+  const points: StockPoint[] = [];
+  let left = onHand;
+  for (const movement of movements) {
+    if (points.length === max) break;
+    const effect = movementEffect(movement.type);
+    if (effect === 'unknown') return undefined;
+    if (effect === 'hold' || effect === 'hold_release') continue;
+    points.unshift({ onHand: left, movement });
+    left += effect === 'in' ? -movement.quantity : movement.quantity;
+    if (left < 0) return undefined;
+  }
+  if (points.length === 0) return undefined;
+  return [{ onHand: left }, ...points];
+}
+
+/** Changes with every write to the stock or its holds. */
+export const stockVersion = (i: Pick<Inventory, 'id' | 'updatedAt'>) => `${i.id} ${i.updatedAt}`;
+
+/**
+ * The trend under the numbers `shown`, with a history read after them. `check` is the stock read once more after that history,
+ * `of` the version it was read for: only when nothing was written in between do numbers and history belong together.
+ */
+export function checkedTrend(shown: Inventory, movements: StockMovement[], check: { of: string; stock: Inventory[] } | undefined): StockPoint[] | undefined {
+  if (check?.of !== stockVersion(shown)) return undefined;
+  const again = check.stock.find((i) => i.id === shown.id);
+  if (again?.updatedAt !== shown.updatedAt || again.quantity !== shown.quantity) return undefined;
+  return stockTrend(movements, shown.quantity);
+}
+
 /**
  * Available stock by SKU code for one product, from a successful inventory read.
  * `null` = the SKU cannot be ordered: its inventory record is INACTIVE (BR-INV-08). A SKU missing from the map has no

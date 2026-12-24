@@ -1,6 +1,7 @@
-import { formatPriceRange } from '../../domain/money';
+import { safeImageUrl } from '../../domain/catalog';
+import { formatFromPrice } from '../../domain/money';
 import { stockLabel, stockLevel } from '../../domain/inventory';
-import type { CatalogResult, ProductCard as Card, Shop } from '../../ports';
+import type { CatalogResult, ProductCard as Card } from '../../ports';
 import { Link } from '../../shared/lib/router';
 import { plural } from '../../shared/lib/format';
 import { Img, Notice, Skeleton } from '../../shared/ui/ui';
@@ -8,24 +9,26 @@ import { Img, Notice, Skeleton } from '../../shared/ui/ui';
 export const productPath = (p: { merchantId: string; storeId: string; id: string }) => `/product/${p.merchantId}/${p.storeId}/${p.id}`;
 export const shopPath = (s: { merchantId: string; storeId: string }) => `/shop/${s.merchantId}/${s.storeId}`;
 
-export function ProductCard({ product, showShop = true }: { product: Card; showShop?: boolean }) {
+/** `large`: the photo fills the card (layout, not promotion). */
+export function ProductCard({ product, showShop = true, large }: { product: Card; showShop?: boolean; large?: boolean }) {
   return (
-    <Link to={productPath(product)} className="sf-card">
+    <Link to={productPath(product)} className={large ? 'sf-card large' : 'sf-card'}>
       <Img src={product.thumbnailUrl} alt="" />
       <div className="body">
         <div className="name">{product.name}</div>
-        <div className="price">{formatPriceRange(product.minPrice, product.maxPrice, product.currency)}</div>
         {showShop && <div className="shop">{product.shopName}</div>}
+        <div className="price">{formatFromPrice(product.minPrice, product.maxPrice, product.currency)}</div>
       </div>
     </Link>
   );
 }
 
-export function ProductGrid({ items, showShop }: { items: Card[]; showShop?: boolean }) {
+/** `feature`: the fifth card is large when it has a photo. */
+export function ProductGrid({ items, showShop, feature }: { items: Card[]; showShop?: boolean; feature?: boolean }) {
   return (
     <div className="sf-grid">
-      {items.map((p) => (
-        <ProductCard key={p.id} product={p} showShop={showShop} />
+      {items.map((p, i) => (
+        <ProductCard key={p.id} product={p} showShop={showShop} large={feature && i === 4 && !!safeImageUrl(p.thumbnailUrl)} />
       ))}
     </div>
   );
@@ -52,19 +55,6 @@ export function ShopAvatar({ name }: { name: string }) {
     <span className="sf-avatar" aria-hidden>
       {name.trim().slice(0, 1).toUpperCase() || '?'}
     </span>
-  );
-}
-
-export function ShopTile({ shop }: { shop: Shop }) {
-  const area = [shop.store?.address?.district, shop.store?.address?.city].filter(Boolean).join(', ');
-  return (
-    <Link to={shopPath(shop)} className="sf-shop">
-      <ShopAvatar name={shop.store?.name ?? shop.name} />
-      <div style={{ minWidth: 0 }}>
-        <h3>{shop.store?.name ?? shop.name}</h3>
-        <div className="small muted">{shop.error ? 'Could not load this shop' : area || 'View shop'}</div>
-      </div>
-    </Link>
   );
 }
 

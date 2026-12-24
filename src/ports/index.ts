@@ -51,9 +51,7 @@ export interface CatalogPort {
   getShop(merchantId: string, storeId: string): Promise<Store>;
   /** On-sale products of one shop, newest first. Pages may be short (client-side status filter). */
   shopProducts(merchantId: string, storeId: string, page: number): Promise<Page<ProductCard>>;
-  /** Home feed: newest on-sale products across ACTIVE shops. */
-  feed(): Promise<CatalogResult<ProductCard>>;
-  /** Text search over the same bounded set the feed covers. */
+  /** The newest on-sale products of the ACTIVE shops that match the text ('' = all of them), newest first. */
   search(query: string): Promise<CatalogResult<ProductCard>>;
   getProduct(merchantId: string, storeId: string, productId: string): Promise<Product>;
   /** Available quantity per SKU code; undefined = unknown. Never exposes on-hand or reserved counts. */

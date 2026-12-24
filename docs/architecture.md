@@ -10,7 +10,7 @@ Two audiences, two entry points, one codebase:
 
 | App | Base path | Audience | Shape |
 |-----|-----------|----------|-------|
-| **Storefront** | `/` | Shoppers. Browsing is open; an account is required to build a cart and order (**BR-USR-02**) | Marketplace: search, home feed, shops, product, cart grouped by shop, checkout split per store (**BR-ORD-01**), my orders |
+| **Storefront** | `/` | Shoppers. Browsing is open; an account is required to build a cart and order (**BR-USR-02**) | Marketplace: products with search and filters, shops, product, cart grouped by shop, checkout split per store (**BR-ORD-01**), my orders |
 | **Seller Centre** | `/seller` | Merchant staff | Back office with its own layout: merchant, stores, products & stock, collections, settings, closures |
 
 Shoppers never see seller UI; the Seller Centre is linked from the storefront's header (wide screens) and footer.
@@ -25,7 +25,7 @@ become two deployables later (§9).
 | Product import file | stores-service signs a presigned PUT into the store's import folder (BR-CAT-17) | the browser PUTs the file **straight to file storage** (S3; LocalStack locally), the one call that leaves the API origin |
 | Public catalog across merchants — shop list, feed, search (**BR-USR-05**, 🟢 later phase) | **Missing**; only per-store listing under a merchant path, no keyword/status filter | `AggregatingCatalogAdapter` with hard limits (§4.1) |
 | Shop list for shoppers | **Missing** | `ShopDirectory`: featured-shops file + demo mode (§4.2) |
-| Categories | **Missing** (`categoryId` exists, no API) | Static list; clicking runs a text search |
+| Categories | **Missing** (`categoryId` exists, no API) | Four static word lists looked up in product names (§4.1) |
 | Shopper identity | **Missing** | Mock session (name + phone) |
 | Cart, orders, payment, delivery quote | **Missing** (cart-service, order-service planned) | Local mock adapters, clearly labelled |
 | Staff identity, merchant membership | oms-gateway `/auth/**` (ADR 0009 in oms-workspace), stores-service memberships | Sign-in, sign-up, change password; the member's merchants and stores (§6.1) |
@@ -39,7 +39,7 @@ src/
   adapters/    port implementations: http/ (auth/ = the gateway's session endpoints, stores-service, inventory-service + DTOs + mappers, s3/ presigned upload), catalog/, local/, static/
   shared/      lib/ (router, async hooks, services context, formatting) and ui/ (kit, icons, styles). No business rules.
   features/
-    storefront/  StorefrontApp (layout + routes) and pages: home, search, shop, product, cart, checkout, orders, account
+    storefront/  StorefrontApp (layout + routes) and pages: products, shop, product, cart, checkout, orders, account
     seller/      SellerApp (sign-in guard, layout + routes) and pages: account, merchants, members, stores, orders, products, collections
   app/         composition root: config.ts, services.ts (adapters → ports), main.tsx (picks the app by path)
 ```
@@ -81,6 +81,8 @@ Only decided rules (✅ / 🟢) or rules the owner confirmed on 2026-10-27; disp
 | Cart re-checks price/stock/availability when viewed; problems are **flagged, never removed**; blocking flags stop checkout | `domain/cart.ts` `checkLine` | BR-CRT-03 — flagging **decided 2026-10-27** |
 | "Open now" = inside today's hours in the store time zone, opening and closing minute inclusive (as `BusinessHour.isOpen`) | `domain/store.ts` `isOpenNow` | BR-STO-04 ✅ hours part; closures (🟡) are ignored — hint only |
 | A manual stock change counts once: one idempotency key per change; a new one only after a 200 or a 409 `IDEMPOTENCY_KEY_REUSED`; an unanswered change can only be sent again as it is (§6.4) | `domain/stockAdjustment.ts` | BR-INV-12 |
+| Shopper filters: a price range matches when it overlaps the chosen one; a product without a price shows only while no price is chosen; prices in several currencies are never compared (no price filter and no sort by price then) | `domain/productFilter.ts` | display logic; BR-MER-01 |
+| Stock on hand after each change is counted back from the current number; order holds do not change it; no trend when it does not add up | `domain/inventory.ts` `stockTrend` | display logic; BR-INV-05 |
 | Merchant-entered image URLs: only http(s) | `domain/catalog.ts` `safeImageUrl` (display); `domain/productForm.ts` `isAbsoluteHttpUrl` (forms) | security |
 | Product edit: SKU code is the identity and read-only once created; removing an option is a soft remove (the code stays reserved; typing the code again later brings back the same option with the values then entered — within one edit it is simply kept); status never goes back to DRAFT; an on-sale product needs an option on sale; limits 100 options / 20 images / 5000-character description; prices ≥ 0 with ≤ 2 decimals, whole VND | `domain/productForm.ts` (`nextProductStatuses`, `productFormProblems`) — hints only, the backend decides | BR-CAT-08..11, BR-MER-01 |
 | Store orders: time left to accept is counted from the server's clock, never the browser's time of day; staff reject with one of four codes, `ACCEPT_TIMEOUT` is only shown; after a 409 or a lost answer the order itself says what became of it | `domain/storeOrder.ts` | BR-ORD-08, BR-ORD-17 |
@@ -96,7 +98,7 @@ The front end never decides real availability, prices or totals: order-service w
 | `CatalogPort` | `AggregatingCatalogAdapter` | HTTP adapter for the public catalog/search read model (BR-USR-05) |
 | `ShopDirectoryPort` (inside the catalog) | config file + demo workspace | removed (catalog lists shops) |
 | `ShopperStockPort` (inside the catalog) | HTTP, the anonymous inventory read by product | removed (the public read model carries a stock status) |
-| `CategoryPort` | static | category API |
+| `CategoryPort` | static word lists | category API |
 | `CartPort` | local, per customer | cart-service (server cart, BR-CRT-05) |
 | `OrderPort` | local mock, split per store | order-service (one request, idempotency key, all-or-nothing) |
 | `SessionPort` (shopper) | local mock sign-in | customer accounts, one login with staff (BR-USR-14; design: oms-workspace open question 58) |
@@ -115,9 +117,11 @@ The backend "search" only filters by store (no keyword, no status) and has no pa
 Stock is one call per product. So the adapter:
 
 - reads at most **12 shops**, with at most **4 requests in flight** per operation (one shared pool, also for cart checks), **20 products** per page (hard cap 50),
-  **1 page per shop** for feed and search, sorted by `createdAt` only;
+  **1 page per shop** for the list and search, sorted by `createdAt` only;
 - filters ACTIVE stores and ACTIVE products on the client — shop pages can therefore be short;
-- search runs on the loaded set only; the search page says so;
+- search and all filters run on the loaded set only; the page says "from the newest products of N shops";
+- categories are **temporary word lists** (`adapters/static/categories.ts`, decision 2026-12-24): whole words of the product's name, without case and
+  accents; a button is offered only when it finds a loaded product. They go when a category API exists;
 - never fails a page because one shop fails: results carry `shopsSearched` / `shopsFailed` and the UI shows a
   "results may be incomplete" notice;
 - never calls inventory-service on list pages; stock is read on the product page and in the cart only;
@@ -148,7 +152,11 @@ calls `/auth/**`. Consequences:
 
 ## 5. Routing
 
-- Path-based routes. Storefront: `/`, `/search?q=`, `/shop/:merchantId/:storeId`,
+- `/` and `/search` are the same page (`features/storefront/products/`): its filters are the query string, `q`, `category`, `min`, `max`, `shop`
+  (repeated) and `sort`, so Back, a reload and a shared link keep them. An unknown or invalid value is ignored
+  (`domain/productFilter.ts`). While a price slider moves only the list follows; the URL gets one step once it rests, and Back or a new search
+  before that drops it.
+- Path-based routes. Storefront: `/`, `/search`, `/shop/:merchantId/:storeId`,
   `/product/:merchantId/:storeId/:productId`, `/cart`, `/checkout`, `/orders`, `/login?next=`.
   Seller Centre: `/seller/sign-in`, `/seller/sign-up`, `/seller/change-password`, `/seller/merchants`, `/seller/accept-invitation`, `/seller/m/:merchantId`, `/seller/m/:merchantId/stores/new`, `/seller/m/:merchantId/members`,
   `/seller/m/:merchantId/s/:storeId[/orders|/products|/products/new|/products/:id|/products/:id/edit|/collections|/collections/:id|/settings|/closures]`.
@@ -258,7 +266,7 @@ server authorises).
 
 ### 6.4 Stock changes
 
-`features/seller/products/ProductDetailPage.tsx`; the rule is `domain/stockAdjustment.ts`, the open changes are in
+`features/seller/products/ProductDetailPage.tsx` (form: `AdjustForm.tsx`; numbers, chart and history: `StockOverview.tsx`); the rule is `domain/stockAdjustment.ts`, the open changes are in
 `features/seller/products/stockChanges.ts`, created by `SellerDataProvider`.
 
 - **One state per inventory**, above the pages: one call at a time, whichever form started it. The answer settles the change even
@@ -269,13 +277,17 @@ server authorises).
   `INSUFFICIENT_STOCK` or a 400 shows that the first try was not saved; a 401, 403, 404, 429 or `AUTH_UNAVAILABLE` comes before the
   service looks at the key, so the change stays unanswered.
 - Only a 200 with the inventory itself counts as saved. While a change is sent the form shows it and cannot be edited; what was not saved
-  comes back into the form, and the option's row says "Change not confirmed" or "Change not saved".
+  comes back into the form, and the option says "Change not confirmed" or "Change not saved".
 - **The key is only in memory**, never in storage or a URL: a page load, a sign-out or a password change that ends the session forgets it. While a change is
   open the browser is asked to confirm a reload or a close (best effort), and Sign out, Sign out everywhere and Change password ask in
   this tab. Not covered (accepted by the owner 2026-12-24): the same in another tab, and a page closed without asking. The
   seller then checks the history before entering the change again.
 - **A 404 on the stock** means no access to the store, or access that has not reached inventory-service yet (a few seconds).
+- When the stock cannot be read again, the last numbers and the form stay, so an unanswered change can still be sent again.
 - The history is read 20 at a time, newest first, and again whenever the inventory's `updatedAt` changes.
+- **The chart** shows the stock on hand after each of the last 5 changes among the loaded history. The stock is read once more after the history;
+  only when `updatedAt` and the number on hand are the same as before do both belong together. Otherwise, or with a movement type this
+  build does not know, the page shows no chart. The history below it has the same facts as a table.
 
 Errors: one `AppError` (status, message, details, `code`, `retryAfterSeconds`, `outcomeUnknown`, `requestId`). 4xx messages from oms-core `ErrorResponse` are user-facing and
 shown as-is (incl. 409, 422); **5xx text is never shown** — the user sees a generic message plus a request id.
@@ -314,8 +326,8 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 
 | Level | What | Command |
 |-------|------|---------|
-| Domain | import file (.xlsx, 5 MB), money, merchant code, cart (group, merge, clamp, checks), split per store, open-now boundary, stock level (incl. Not available, unknown vs no record), movement effect, search, safe URLs, product form (status moves, limits, prices, no-data-loss round trip, 409 classification) | `npm test` |
-| Adapters | DTO → domain mapping on fixtures shaped like the Java DTOs; HTTP client (4xx text, 5xx masking, request id, network errors); import upload (exact size, file-name-only import body, presigned PUT with exactly the signed headers, error messages without the URL, never importing after a failed upload); catalog aggregation (caps, concurrency, status filter, partial failure, dedupe, stock exposure, cart checks); inventory 404 = no record for shoppers, other errors = unknown | `npm test` |
+| Domain | import file (.xlsx, 5 MB), money, merchant code, cart (group, merge, clamp, checks), split per store, open-now boundary, stock level (incl. Not available, unknown vs no record), movement effect, stock trend, search, product filters (URL round trip, invalid values, price overlap, currencies, price scale), safe URLs, product form (status moves, limits, prices, no-data-loss round trip, 409 classification) | `npm test` |
+| Adapters | DTO → domain mapping on fixtures shaped like the Java DTOs; HTTP client (4xx text, 5xx masking, request id, network errors); import upload (exact size, file-name-only import body, presigned PUT with exactly the signed headers, error messages without the URL, never importing after a failed upload); catalog aggregation (caps, concurrency, status filter, partial failure, dedupe, stock exposure, cart checks); inventory 404 = no record for shoppers, other errors = unknown; category words (whole words, accents) | `npm test` |
 | Staff session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
@@ -329,17 +341,17 @@ Runner: `tsx --test` (Node's test runner); no framework dependency.
 
 **Not verified automatically**: the real backends, the Vite proxy, the production SPA fallback, the import page wiring,
 the browser's CORS preflight to file storage, the React wiring of the staff session (page kept under the sign-in form, leaving the old
-user's URL, failed loads run again), the React wiring of the orders page, the members pages, the stock page and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
+user's URL, failed loads run again), the React wiring of the orders page, the members pages, the stock page, the shop page (slider, Back) and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
 (a too-large or non-.xlsx file is refused before anything is sent). Smoke check
 against the dev stack: open `/seller` → create an account → sign in → register merchant → create store → create product → stock appears (Refresh) → receive stock
-→ storefront home shows shop + product → sign in → add to cart → write off stock in the Seller Centre → cart flags
+→ storefront home shows shop + product → filter by category, price and shop, then Back (also right after moving a slider) → sign in → add to cart → write off stock in the Seller Centre → cart flags
 the line → fix → checkout creates one order per shop. Staff session: two tabs, change the password in one while the other has a half-filled form (it stays) → delete the
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
 leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Members: three accounts; the owner invites a manager, the manager invites
 staff, both accept; each sees only what its role allows; two invitations in a row; edit in two tabs (409); remove; revoke, then try the code. Stock: stop inventory-service while a change is on its way → the form
-locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form. Store menu: switch store with the mouse and with Tab, Enter and Escape, also as
+locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form; the chart ends at the number on hand. Store menu: switch store with the mouse and with Tab, Enter and Escape, also as
 a member of more than 50 stores (More stores…). Product edit: change a price and save (version +1) → remove an option
 (gone from the page; its stock row becomes "Not orderable" in inventory) → add the same code back (same option id) →
 save in two tabs (second gets 409 → Reload latest) → add a code used by another product (409, edits kept) → set every
@@ -380,3 +392,4 @@ needed — then adopt react-router and TanStack Query; only `shared/lib` and its
 | 2026-12-23 | Staff sign in on `/seller` through oms-gateway; merchants and stores come from the member's lists, "open by ID" and remembered merchants are gone; a page survives an expired session for the same user, a sign-out clears it | owner (plan approved) |
 | 2026-12-24 | Stock is read and adjusted on the store-scoped paths, each change with an idempotency key kept in memory until it is settled (BR-INV-12, §6.4); a key lost by a sign-out in another tab is accepted | owner (plan approved) |
 | 2026-12-24 | New look on every page (purple, Plus Jakarta Sans, rounded cards, pills instead of the sidebar); dark mode stays, with a dark version of the new colours | owner (preview and plan approved) |
+| 2026-12-24 | Shop page with filters by price, shop and category instead of banners; four categories (Coffee, Clothing, Home, Tech) as word lists until a category API exists, instead of eight food buttons; stock page with a chart of the last changes | owner (preview and plan approved) |

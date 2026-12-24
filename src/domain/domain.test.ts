@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { addLine, clampQuantity, groupByShop, MAX_LINE_QUANTITY, setLineQuantity, subtotal, type CartLine } from './cart';
 import { matchesQuery } from './catalog';
-import { availableFor, cannotBuy, isStockOut, movementEffect, stockBySku, type Inventory } from './inventory';
+import { availableFor, cannotBuy, checkedTrend, isStockOut, movementEffect, stockBySku, stockTrend, stockVersion, type Inventory, type StockMovement } from './inventory';
 import { isValidMerchantCode, normaliseMerchantCode } from './merchant';
-import { formatMoney, formatPriceRange } from './money';
+import { formatFromPrice, formatMoney, formatPriceRange } from './money';
 import { isValidPhone, splitIntoOrders } from './order';
 import { isOpenNow, normaliseHours, type Store } from './store';
 
@@ -26,6 +26,12 @@ describe('money (VND, Q9/Q33)', () => {
   it('formats whole đồng', () => {
     assert.equal(formatMoney(35000), '₫35,000');
     assert.equal(formatMoney(null), '—');
+  });
+  it('formats the price on a card', () => {
+    assert.equal(formatFromPrice(35000, 35000), '₫35,000');
+    assert.equal(formatFromPrice(35000, 50000), 'From ₫35,000');
+    assert.equal(formatFromPrice(null, 50000), '₫50,000');
+    assert.equal(formatFromPrice(null, null), '—');
   });
   it('formats a range, collapsing equal bounds', () => {
     assert.equal(formatPriceRange(35000, 35000), '₫35,000');
@@ -127,6 +133,38 @@ describe('inventory', () => {
   });
   const inv = (over: Partial<Inventory>): Inventory => ({
     id: 'i', productId: 'p', sku: 'A', merchantId: 'm', storeId: 's', quantity: 5, reservedQuantity: 1, availableQuantity: 4, status: 'ACTIVE', updatedAt: '', ...over,
+  });
+  const moves = (...list: [StockMovement['type'], number][]): StockMovement[] => list.map(([type, quantity], i) => ({ id: 100 - i, inventoryId: 'i', type, quantity, createdAt: '' }));
+  const onHand = (points?: { onHand: number }[]) => points?.map((p) => p.onHand);
+  it('counts the stock after each change back from the current number, oldest first; holds do not change it (BR-INV-05)', () => {
+    const list = moves(['DAMAGE', 2], ['RESERVE', 5], ['RECEIVE', 10], ['RESERVE_EXPIRE', 5], ['SALE', 3]);
+    const points = stockTrend(list, 45)!;
+    assert.deepEqual(onHand(points), [40, 37, 47, 45]);
+    assert.deepEqual(points.map((p) => p.movement?.type), [undefined, 'SALE', 'RECEIVE', 'DAMAGE']);
+  });
+  it('shows the last `max` changes only', () => {
+    assert.deepEqual(onHand(stockTrend(moves(['RECEIVE', 1], ['RECEIVE', 1], ['RECEIVE', 1]), 9, 2)), [7, 8, 9]);
+    assert.deepEqual(onHand(stockTrend(moves(['RECEIVE', 1], ['SOMETHING_NEW', 1]), 9, 1)), [8, 9]);
+  });
+  it('shows no trend when there is nothing to show or it does not add up', () => {
+    assert.equal(stockTrend([], 5), undefined);
+    assert.equal(stockTrend(moves(['RESERVE', 1]), 5), undefined);
+    assert.equal(stockTrend(moves(['SALE', 1], ['SOMETHING_NEW', 1]), 5), undefined);
+    assert.equal(stockTrend(moves(['RECEIVE', 6]), 5), undefined);
+    assert.deepEqual(onHand(stockTrend(moves(['RECEIVE', 5]), 5)), [0, 5]);
+  });
+  it('shows the trend only when the stock read after the history is the one shown', () => {
+    const shown = inv({ quantity: 5, updatedAt: 'v2' });
+    const list = moves(['RECEIVE', 2]);
+    const of = stockVersion(shown);
+    assert.deepEqual(onHand(checkedTrend(shown, list, { of, stock: [inv({ id: 'other', sku: 'B', quantity: 9 }), shown] })), [3, 5]);
+    assert.equal(checkedTrend(shown, list, undefined), undefined);
+    // Asked for older numbers: it may have been answered before the history was read.
+    assert.equal(checkedTrend(shown, list, { of: stockVersion(inv({ updatedAt: 'v1' })), stock: [shown] }), undefined);
+    // Written meanwhile, also when the number is the same again (+5, then −5) or only a hold changed.
+    assert.equal(checkedTrend(shown, list, { of, stock: [inv({ quantity: 5, updatedAt: 'v3' })] }), undefined);
+    assert.equal(checkedTrend(shown, list, { of, stock: [inv({ quantity: 6, updatedAt: 'v2' })] }), undefined);
+    assert.equal(checkedTrend(shown, list, { of, stock: [] }), undefined);
   });
   it('marks an INACTIVE inventory as not orderable (BR-INV-08)', () => {
     assert.deepEqual(stockBySku([inv({}), inv({ sku: 'B', status: 'INACTIVE' })]), { A: 4, B: null });

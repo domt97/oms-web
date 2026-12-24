@@ -7,16 +7,15 @@ import { CartIcon, ReceiptIcon, SearchIcon, StoreIcon, UserIcon } from '../../sh
 import { Empty, Wordmark } from '../../shared/ui/ui';
 import { CartPage } from './cart/CartPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
-import { HomePage } from './home/HomePage';
 import { LoginPage } from './account/LoginPage';
 import { OrdersPage } from './orders/OrdersPage';
 import { ProductPage } from './product/ProductPage';
-import { SearchPage } from './search/SearchPage';
+import { ProductsPage } from './products/ProductsPage';
 import { ShopPage } from './shop/ShopPage';
 
 const routes: Route[] = [
-  { path: '/', render: () => <HomePage /> },
-  { path: '/search', render: () => <SearchPage /> },
+  { path: '/', render: () => <ProductsPage /> },
+  { path: '/search', render: () => <ProductsPage /> },
   { path: '/shop/:merchantId/:storeId', render: (p) => <ShopPage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: '/product/:merchantId/:storeId/:productId', render: (p) => <ProductPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
   { path: '/cart', render: () => <CartPage /> },
@@ -43,7 +42,7 @@ function Header() {
   const customer = useObservable(session);
   const { path, search } = useLocation();
   // Keep the box in sync with the URL, keyed on the string value (URLSearchParams is a new object each render).
-  const urlQuery = path === '/search' ? (search.get('q') ?? '') : '';
+  const urlQuery = path === '/search' || path === '/' ? (search.get('q') ?? '') : '';
   const [q, setQ] = useState(urlQuery);
   useEffect(() => {
     setQ(urlQuery);
@@ -65,7 +64,7 @@ function Header() {
           <label htmlFor="sf-q" className="sr-only">
             Search products
           </label>
-          <input id="sf-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for milk tea, coffee, rice…" autoComplete="off" />
+          <input id="sf-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for coffee, tees, keyboards…" autoComplete="off" />
           <button type="submit" aria-label="Search">
             <SearchIcon size={18} />
           </button>

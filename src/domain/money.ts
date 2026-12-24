@@ -17,6 +17,11 @@ export function formatPriceRange(min?: number | null, max?: number | null, curre
   return `${formatMoney(min, currency)} – ${formatMoney(max, currency)}`;
 }
 
+/** The price on a card: "From …" when the options differ. */
+export function formatFromPrice(min?: number | null, max?: number | null, currency: string = CURRENCY): string {
+  return min != null && max != null && min !== max ? `From ${formatMoney(min, currency)}` : formatMoney(min ?? max, currency);
+}
+
 /** Sum of price × quantity, rounded to whole đồng. */
 export function lineTotal(price: number, quantity: number): number {
   return Math.round(price * quantity);

@@ -41,6 +41,8 @@ const TEXT: Record<string, string[]> = {
   warn: ['bg', 'surface', 'surface-2', 'warn-soft'],
   ok: ['bg', 'surface', 'surface-2', 'ok-soft'],
   mock: ['mock-soft'],
+  'photo-text': ['photo-shade'],
+  'photo-shade': ['photo-text'],
 };
 
 describe('colours', () => {
