@@ -96,7 +96,7 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
           {images.length > 1 && (
             <div className="sf-gallery">
               {images.map((img, i) => (
-                <button key={img.id} type="button" onClick={() => setImage(i)} aria-label={`Image ${i + 1}`} style={{ padding: 0, border: i === image ? '2px solid var(--sale)' : '1px solid var(--border)', borderRadius: 6, background: 'none', cursor: 'pointer' }}>
+                <button key={img.id} type="button" onClick={() => setImage(i)} aria-label={`Image ${i + 1}`} aria-pressed={i === image}>
                   <Img src={img.imageUrl} alt="" />
                 </button>
               ))}
@@ -105,7 +105,7 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
         </div>
 
         <div className="stack" style={{ gap: 16 }}>
-          <h1 style={{ fontSize: 20 }}>{p.name}</h1>
+          <h1>{p.name}</h1>
           <div className="sf-price-box">
             <span className="price">{sku ? formatMoney(sku.price, sku.currency) : '—'}</span>
           </div>

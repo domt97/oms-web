@@ -127,7 +127,7 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
               const isNew = !row.id;
               const invalid = (conflict === 'code-in-use' && isNew) || rowInvalid(row, i);
               return (
-                <div key={row.id ?? row.key} className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr)) auto', alignItems: 'end' }}>
+                <div key={row.id ?? row.key} className="sku-row">
                   <Field label="SKU code" hint={isNew ? 'unique in the store' : 'cannot change'}>
                     <Input value={row.sku} onChange={(e) => setSku(i, { sku: e.target.value })} readOnly={!isNew} maxLength={100} aria-invalid={invalid} />
                   </Field>
