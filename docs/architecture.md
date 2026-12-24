@@ -13,7 +13,7 @@ Two audiences, two entry points, one codebase:
 | **Storefront** | `/` | Shoppers. Browsing is open; an account is required to build a cart and order (**BR-USR-02**) | Marketplace: search, home feed, shops, product, cart grouped by shop, checkout split per store (**BR-ORD-01**), my orders |
 | **Seller Centre** | `/seller` | Merchant staff | Back office with its own layout: merchant, stores, products & stock, collections, settings, closures |
 
-Shoppers never see seller UI; the Seller Centre is linked from the storefront's top strip and footer.
+Shoppers never see seller UI; the Seller Centre is linked from the storefront's header (wide screens) and footer.
 Both apps ship in one bundle for now. They share only `domain`, `ports`, `adapters` and `shared`, so they can
 become two deployables later (§9).
 
@@ -295,6 +295,15 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
   `referrerPolicy="no-referrer"`. Add a Content-Security-Policy at the edge; its `connect-src` must allow the file
   storage origin of the presigned import upload (cross-origin, allowed by the bucket's CORS rule in the `development`
   repo; https in a real environment).
+- **Look** (decision 2026-12-24): one stylesheet, `shared/ui/styles.css`. Colours, radii and fonts are CSS variables with the
+  same names in a light and a dark set (the device's setting decides); no colour is written outside that file.
+  `styles.test.ts` reads the variables and fails when a text colour has less than 4.5:1 on a background it is used on, or
+  a field's outline less than 3:1: a new pair goes into its table. Buttons, pills and fields are at least 44 px
+  high; only the chips that copy an id are 28 px. The font is Plus Jakarta Sans (OFL, licence beside the files in `public/fonts`), served by the app: never from another
+  host. Below 1100 px the headers take two rows.
+- **Seller Centre navigation**: the button in the top bar shows the store and merchant and opens the list of stores, All
+  stores, New store, Members (by role) and All merchants; the pills below are the pages of the open store, or of the
+  merchant when no store is open.
 - **Accessibility**: landmarks, labelled controls, visible focus, no colour-only meaning, reduced-motion respected.
 - **Responsive**: 16 px gutters, no horizontal page scroll at 360–390 px (wide tables scroll inside their card).
 - **i18n**: English strings in components; extract to a message catalog when a second language is needed.
@@ -311,6 +320,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Stock changes | when a key is kept or renewed (every state and answer, repeats refused for each reason, late answers), one call per inventory, what is asked before leaving; paths, header, body, cursor; the key on a CSRF repeat | `npm test` |
+| Look | contrast of every text colour on its backgrounds, light and dark; same names in both sets; no unknown variable and no colour in a component; fonts from the app itself (`shared/ui/styles.test.ts`) | `npm test` |
 | Architecture | dependency rule holds; the checker catches violations | `npm test`, `npm run lint:arch` |
 | Types | strict TypeScript | `npm run typecheck` |
 | End to end | manual smoke list below (automated E2E later, e.g. Playwright against the dev stack) | — |
@@ -329,7 +339,8 @@ sign in as someone else (own merchants only). Store orders (while placing is off
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
 leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Members: three accounts; the owner invites a manager, the manager invites
 staff, both accept; each sees only what its role allows; two invitations in a row; edit in two tabs (409); remove; revoke, then try the code. Stock: stop inventory-service while a change is on its way → the form
-locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form. Product edit: change a price and save (version +1) → remove an option
+locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form. Store menu: switch store with the mouse and with Tab, Enter and Escape, also as
+a member of more than 50 stores (More stores…). Product edit: change a price and save (version +1) → remove an option
 (gone from the page; its stock row becomes "Not orderable" in inventory) → add the same code back (same option id) →
 save in two tabs (second gets 409 → Reload latest) → add a code used by another product (409, edits kept) → set every
 option "Not on sale" while the product is on sale (422). Stock not orderable (BR-CAT-04): a product whose stock rows do not exist yet
@@ -368,3 +379,4 @@ needed — then adopt react-router and TanStack Query; only `shared/lib` and its
 | 2026-11-05 | A SKU without an inventory record (or INACTIVE) is shown as Not available and cannot be ordered (BR-CAT-04 revised); the Seller Centre lists order holds (`RESERVE`, `RESERVE_RELEASE`, `RESERVE_EXPIRE`) without a +/− sign (BR-INV-05) | owner |
 | 2026-12-23 | Staff sign in on `/seller` through oms-gateway; merchants and stores come from the member's lists, "open by ID" and remembered merchants are gone; a page survives an expired session for the same user, a sign-out clears it | owner (plan approved) |
 | 2026-12-24 | Stock is read and adjusted on the store-scoped paths, each change with an idempotency key kept in memory until it is settled (BR-INV-12, §6.4); a key lost by a sign-out in another tab is accepted | owner (plan approved) |
+| 2026-12-24 | New look on every page (purple, Plus Jakarta Sans, rounded cards, pills instead of the sidebar); dark mode stays, with a dark version of the new colours | owner (preview and plan approved) |

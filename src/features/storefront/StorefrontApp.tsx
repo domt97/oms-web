@@ -3,8 +3,8 @@ import { itemCount } from '../../domain/cart';
 import { useObservable } from '../../shared/lib/async';
 import { Link, navigate, Routes, useLocation, type Route } from '../../shared/lib/router';
 import { useServices } from '../../shared/lib/services';
-import { CartIcon, SearchIcon, StoreIcon, UserIcon } from '../../shared/ui/icons';
-import { Empty } from '../../shared/ui/ui';
+import { CartIcon, ReceiptIcon, SearchIcon, StoreIcon, UserIcon } from '../../shared/ui/icons';
+import { Empty, Wordmark } from '../../shared/ui/ui';
 import { CartPage } from './cart/CartPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
 import { HomePage } from './home/HomePage';
@@ -27,28 +27,12 @@ const routes: Route[] = [
 
 export function StorefrontApp() {
   return (
-    <>
-      <TopStrip />
+    <div className="sf-app">
       <Header />
       <main className="container page" id="main">
         <Routes routes={routes} fallback={<Empty>Page not found. <Link to="/">Back to the home page</Link>.</Empty>} />
       </main>
       <Footer />
-    </>
-  );
-}
-
-function TopStrip() {
-  return (
-    <div className="sf-strip">
-      <div className="container">
-        <a href="/seller" className="row" style={{ gap: 6 }}>
-          <StoreIcon size={14} /> Seller Centre
-        </a>
-        <span className="hide-sm">Sell on OMS — open your shop in minutes</span>
-        <span className="spacer" />
-        <span className="hide-sm">Help</span>
-      </div>
     </div>
   );
 }
@@ -74,11 +58,8 @@ function Header() {
   return (
     <header className="sf-header">
       <div className="container">
-        <Link to="/" className="sf-logo" aria-label="OMS home">
-          <span className="sf-logo-mark" aria-hidden>
-            <StoreIcon size={18} />
-          </span>
-          OMS
+        <Link to="/" className="logo" aria-label="OMS home">
+          <Wordmark />
         </Link>
         <form className="sf-search" role="search" onSubmit={onSearch}>
           <label htmlFor="sf-q" className="sr-only">
@@ -89,8 +70,14 @@ function Header() {
             <SearchIcon size={18} />
           </button>
         </form>
-        <Link to="/cart" className="sf-cart" aria-label={customer ? `Cart, ${count} items` : 'Cart'}>
-          <CartIcon size={26} />
+        <a href="/seller" className="top-link hide-sm">
+          <StoreIcon /> Seller Centre
+        </a>
+        <Link to="/orders" className="top-link" aria-label="My orders">
+          <ReceiptIcon /> <span className="hide-sm">Orders</span>
+        </Link>
+        <Link to="/cart" className="top-link" aria-label={customer ? `Cart, ${count} items` : 'Cart'}>
+          <CartIcon size={22} /> <span className="hide-sm">Cart</span>
           {count > 0 && <span className="sf-count">{count > 99 ? '99+' : count}</span>}
         </Link>
         <Account />
@@ -105,21 +92,19 @@ function Account() {
   const { path } = useLocation();
   if (!customer)
     return (
-      <Link to={`/login?next=${encodeURIComponent(path)}`} className="sf-account">
-        <UserIcon size={18} /> <span>Sign in</span>
+      <Link to={`/login?next=${encodeURIComponent(path)}`} className="top-link">
+        <UserIcon /> Sign in
       </Link>
     );
   return (
-    <div className="sf-account">
-      <UserIcon size={18} />
-      <Link to="/orders" style={{ color: 'inherit' }}>
-        <span className="hide-sm">{customer.name}</span>
-        <span className="sr-only">My orders</span>
-      </Link>
-      <button type="button" onClick={() => session.signOut()} className="hide-sm">
-        · Sign out
+    <>
+      <span className="top-link hide-sm" style={{ cursor: 'default', color: 'var(--text)' }}>
+        <UserIcon /> <span className="name">{customer.name}</span>
+      </span>
+      <button type="button" onClick={() => session.signOut()} className="top-link">
+        Sign out
       </button>
-    </div>
+    </>
   );
 }
 

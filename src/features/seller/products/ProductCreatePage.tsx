@@ -79,7 +79,7 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
         >
           <div className="stack">
             {skus.map((s, i) => (
-              <div key={i} className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr)) auto', alignItems: 'end' }}>
+              <div key={i} className="sku-row">
                 <Field label="SKU code" hint="unique in the store">
                   <Input value={s.sku} onChange={(e) => setSku(i, { sku: e.target.value })} maxLength={100} required aria-invalid={duplicates.has(s.sku.trim())} />
                 </Field>

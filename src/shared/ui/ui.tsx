@@ -234,3 +234,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     );
   }
 }
+
+/** The wordmark; the name for assistive tech comes from the link around it. */
+export function Wordmark() {
+  return (
+    <>
+      OM<span>S</span>
+    </>
+  );
+}
