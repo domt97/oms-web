@@ -3,7 +3,7 @@ import { isOnSale, matchesQuery, sellableSkus, type Page, type Product, type Pro
 import { toAppError } from '../../domain/errors';
 import { availableFor, stockBySku, type Inventory } from '../../domain/inventory';
 import { takesOrders, type ShopRef, type Store } from '../../domain/store';
-import type { CatalogPort, CatalogResult, InventoryPort, ProductCard, ProductPort, Shop, ShopDirectoryPort, StorePort } from '../../ports';
+import type { CatalogPort, CatalogResult, ProductCard, ProductPort, Shop, ShopDirectoryPort, ShopperStockPort, StorePort } from '../../ports';
 
 /**
  * TEMPORARY storefront catalog (docs/architecture.md §4.1) until a public catalog/search API exists (BR-USR-05).
@@ -48,7 +48,7 @@ export async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) 
 }
 
 export function createAggregatingCatalog(
-  deps: { directory: ShopDirectoryPort; stores: StorePort; products: ProductPort; inventory: InventoryPort },
+  deps: { directory: ShopDirectoryPort; stores: StorePort; products: ProductPort; stock: ShopperStockPort },
   limits: Partial<AggregationLimits> = {},
   clock: () => number = Date.now,
 ): CatalogPort {
@@ -119,7 +119,7 @@ export function createAggregatingCatalog(
     },
     getProduct: (merchantId, storeId, productId) => deps.products.get(merchantId, storeId, productId),
     // Maps only availableQuantity: on-hand and reserved counts never leave the adapter.
-    stock: async (productId) => stockBySku(await deps.inventory.byProduct(productId)),
+    stock: async (productId) => stockBySku(await deps.stock.byProduct(productId)),
     async checkCart(lines: CartLine[]) {
       const productKeys = [...new Map(lines.map((l) => [l.productId, l])).values()];
       const storeKeys = [...new Map(lines.map((l) => [l.storeId, l])).values()];
@@ -134,7 +134,7 @@ export function createAggregatingCatalog(
         t.kind === 'product'
           ? deps.products.get(t.line.merchantId, t.line.storeId, t.line.productId)
           : t.kind === 'stock'
-            ? deps.inventory.byProduct(t.line.productId)
+            ? deps.stock.byProduct(t.line.productId)
             : getStore(t.line.merchantId, t.line.storeId),
       );
       const n = productKeys.length;

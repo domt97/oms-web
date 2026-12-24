@@ -16,7 +16,7 @@ import { AcceptInvitationPage } from './members/AcceptInvitationPage';
 import { MembersPage } from './members/MembersPage';
 import { StoreOrdersPage } from './orders/StoreOrdersPage';
 import { storeBase } from './paths';
-import { SellerDataProvider, useMemberships, useMerchant, useStaffUser } from './membership';
+import { SellerDataProvider, useConfirmLosingChanges, useMemberships, useMerchant, useStaffUser } from './membership';
 import { MerchantsPage, SellerHome } from './merchants/MerchantsPage';
 import { ProductCreatePage } from './products/ProductCreatePage';
 import { ProductDetailPage } from './products/ProductDetailPage';
@@ -184,12 +184,13 @@ function AccountLinks() {
   const { auth } = useServices();
   const user = useStaffUser();
   const signOut = useAction(auth.logout);
+  const mayForget = useConfirmLosingChanges();
   return (
     <>
       <Link to="/seller/change-password" className="small" title="Your account: password, sign out everywhere">
         {user.displayName}
       </Link>
-      <Button size="sm" loading={signOut.pending} onClick={() => void signOut.run()}>
+      <Button size="sm" loading={signOut.pending} onClick={() => mayForget() && void signOut.run()}>
         Sign out
       </Button>
       {signOut.error && <ErrorBox error={accountError('signOut', signOut.error)} />}

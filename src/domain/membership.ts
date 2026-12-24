@@ -41,7 +41,7 @@ const ALLOWED: Record<StaffAction, StaffRole[]> = {
   grantNoStore: ['OWNER'],
 };
 
-/** For display only. The services decide; stores, catalog and stock are not checked by role there yet. */
+/** For display only: the services decide. */
 export function can(role: StaffRole, action: StaffAction): boolean {
   return ALLOWED[action].includes(role);
 }
