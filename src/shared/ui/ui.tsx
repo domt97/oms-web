@@ -6,7 +6,7 @@ import { Link } from '../lib/router';
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'danger' | 'ghost';
-  size?: 'sm';
+  size?: 'sm' | 'lg';
   loading?: boolean;
 };
 
@@ -100,19 +100,25 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function PageHeader({ title, sub, crumbs, actions }: { title: ReactNode; sub?: ReactNode; crumbs?: Array<{ to?: string; label: string }>; actions?: ReactNode }) {
+type Crumb = { to?: string; label: string };
+
+export function Crumbs({ items }: { items: Crumb[] }) {
+  return (
+    <nav className="crumbs" aria-label="breadcrumb">
+      {items.map((c, i) => (
+        <span key={i} className="row" style={{ gap: 6 }}>
+          {c.to ? <Link to={c.to}>{c.label}</Link> : <span>{c.label}</span>}
+          {i < items.length - 1 && <span aria-hidden>/</span>}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+export function PageHeader({ title, sub, crumbs, actions }: { title: ReactNode; sub?: ReactNode; crumbs?: Crumb[]; actions?: ReactNode }) {
   return (
     <>
-      {crumbs && (
-        <nav className="crumbs" aria-label="breadcrumb">
-          {crumbs.map((c, i) => (
-            <span key={i} className="row" style={{ gap: 6 }}>
-              {c.to ? <Link to={c.to}>{c.label}</Link> : <span>{c.label}</span>}
-              {i < crumbs.length - 1 && <span aria-hidden>/</span>}
-            </span>
-          ))}
-        </nav>
-      )}
+      {crumbs && <Crumbs items={crumbs} />}
       <header className="page-header">
         <div>
           <h1>{title}</h1>

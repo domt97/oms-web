@@ -11,7 +11,7 @@ import type { CatalogPort, CatalogResult, ProductCard, ProductPort, Shop, ShopDi
  * It fans out merchant-scoped stores-service calls over the shops from a ShopDirectory, with hard limits:
  *  - at most `maxShops` shops, `concurrency` requests in flight, `pageSize` (≤ 50) products per shop page;
  *  - all calls of one operation share the same concurrency pool;
- *  - feed/search read the first `pagesPerShop` pages of each shop and filter on the client
+ *  - search reads the first `pagesPerShop` pages of each shop and filters on the client
  *    (the backend search has no keyword or status filter) — so search only covers what was loaded;
  *  - one failing shop never fails the page: results carry `shopsFailed`;
  *  - list pages never call inventory-service; stock is read on the product page and in the cart only;
@@ -112,7 +112,6 @@ export function createAggregatingCatalog(
       const shop: Shop = { merchantId, storeId, name: store.name, store };
       return { ...result, items: result.items.filter(isOnSale).map(toCard(shop)) };
     },
-    feed: loadProducts,
     async search(query) {
       const r = await loadProducts();
       return { ...r, items: r.items.filter((p) => matchesQuery(p, query)) };

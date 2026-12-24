@@ -4,7 +4,7 @@ Browser front end of the OMS marketplace (React 19 + TypeScript + Vite), in Engl
 
 | App | URL | For |
 |-----|-----|-----|
-| **Storefront** | `/` | Shoppers: home feed, search, shops, product, cart across shops, checkout (one order per shop), my orders |
+| **Storefront** | `/` | Shoppers: products with search and filters, shops, product, cart across shops, checkout (one order per shop), my orders |
 | **Seller Centre** | `/seller` | Merchant staff (sign-in needed): register, stores, products & stock, collections, settings & hours, closures |
 
 Architecture, rules and limits: **[docs/architecture.md](docs/architecture.md)**. System docs: [`oms-workspace`](https://github.com/domt97/oms-workspace).
@@ -48,7 +48,7 @@ Serve it behind a reverse proxy that routes `/v1/` and `/auth/` to oms-gateway (
 | Real (backend) | Temporary (front end, replaceable behind a port) |
 |----------------|--------------------------------------------------|
 | Staff sign-in, sign-up, change password; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
-| | Categories: static list |
+| | Categories: static word lists |
 | | Shopper sign-in, cart and orders: kept in the browser; checkout does not reserve stock or notify shops |
 | | Seller list of closures: remembered in the browser (no list API yet) |
 

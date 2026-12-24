@@ -373,25 +373,25 @@ function fakes(opts: { shops: string[]; failingStore?: string; failingList?: str
 describe('aggregating catalog (temporary storefront read model)', () => {
   it('caps the number of shops and the concurrency', async () => {
     const { calls, catalog } = fakes({ shops: ['a', 'b', 'c', 'd', 'e'] });
-    const r = await catalog.feed();
+    const r = await catalog.search('');
     assert.equal(r.shopsSearched, 3);
     assert.equal(calls.list, 3);
     assert.ok(calls.maxInFlight <= 2);
   });
   it('shows only ACTIVE products of ACTIVE stores', async () => {
     const { catalog } = fakes({ shops: ['a', 'b'], closed: ['b'] });
-    const r = await catalog.feed();
+    const r = await catalog.search('');
     assert.deepEqual(r.items.map((p) => p.id), ['a-a']);
   });
   it('returns partial results when a shop fails', async () => {
     const { catalog } = fakes({ shops: ['a', 'b', 'c'], failingStore: 'b', failingList: 'c' });
-    const r = await catalog.feed();
+    const r = await catalog.search('');
     assert.deepEqual(r.items.map((p) => p.id), ['a-a']);
     assert.equal(r.shopsFailed, 2);
   });
   it('deduplicates shops listed twice', async () => {
     const { calls, catalog } = fakes({ shops: ['a', 'a'] });
-    await catalog.feed();
+    await catalog.search('');
     assert.equal(calls.list, 1);
   });
   it('exposes only available stock, never on-hand/reserved', async () => {

@@ -72,7 +72,8 @@ export interface Collection {
 export interface Category {
   id: string;
   name: string;
-  icon: string;
+  /** Words or phrases of product names that belong to it. */
+  words: string[];
 }
 
 export function sortedImages(p: Pick<Product, 'images'>): ProductImage[] {
