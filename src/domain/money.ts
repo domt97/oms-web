@@ -1,4 +1,4 @@
-// One market, one currency (business rules Q9/Q33): prices are VND, whole đồng.
+// VND is the only currency sold in today (BR-MER-01: more may come); its prices are whole đồng.
 
 export type Currency = 'VND';
 export const CURRENCY: Currency = 'VND';

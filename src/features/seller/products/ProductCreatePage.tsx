@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { CURRENCY, formatMoney } from '../../../domain/money';
-import { PRODUCT_LIMITS, productFormProblems } from '../../../domain/productForm';
+import { PRODUCT_LIMITS, priceHint, priceStep, productFormProblems } from '../../../domain/productForm';
 import type { CreateProductInput } from '../../../ports';
 import { useAction, useMounted } from '../../../shared/lib/async';
 import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
-import { Button, Card, ErrorBox, Field, Input, PageHeader, Textarea } from '../../../shared/ui/ui';
+import { Button, Card, ErrorBox, Field, Input, Loading, PageHeader, Textarea } from '../../../shared/ui/ui';
 import { merchantBase, storeBase } from '../paths';
+import { StoreCurrencyProblem, useStoreCurrency } from '../stores/storeShared';
 
 interface SkuRow {
   sku: string;
@@ -17,6 +17,13 @@ interface SkuRow {
 const emptySku = (): SkuRow => ({ sku: '', name: '', price: '', weight: '' });
 
 export function ProductCreatePage({ merchantId, storeId }: { merchantId: string; storeId: string }) {
+  const currency = useStoreCurrency(merchantId, storeId);
+  if (currency.loading) return <Loading />;
+  if (!currency.value) return <StoreCurrencyProblem state={currency} />;
+  return <CreateForm merchantId={merchantId} storeId={storeId} currency={currency.value} />;
+}
+
+function CreateForm({ merchantId, storeId, currency }: { merchantId: string; storeId: string; currency: string }) {
   const { products } = useServices();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -34,7 +41,7 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
     name,
     description,
     images,
-    skus: skus.map((s) => ({ sku: s.sku, name: s.name, price: s.price, currency: CURRENCY, weight: s.weight, status: 'ACTIVE' })),
+    skus: skus.map((s) => ({ sku: s.sku, name: s.name, price: s.price, currency, weight: s.weight, status: 'ACTIVE' })),
   });
 
   const onSubmit = async (e: FormEvent) => {
@@ -46,7 +53,7 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
     const p = await create.run({
       name: name.trim(),
       description: description.trim() || undefined,
-      skus: skus.map((s) => ({ sku: s.sku.trim(), name: s.name.trim() || undefined, price: Number(s.price), currency: CURRENCY, weight: s.weight ? Number(s.weight) : undefined })),
+      skus: skus.map((s) => ({ sku: s.sku.trim(), name: s.name.trim() || undefined, price: Number(s.price), currency, weight: s.weight ? Number(s.weight) : undefined })),
       images: images
         .map((u) => u.trim())
         .filter(Boolean)
@@ -86,8 +93,8 @@ export function ProductCreatePage({ merchantId, storeId }: { merchantId: string;
                 <Field label="Option name">
                   <Input value={s.name} onChange={(e) => setSku(i, { name: e.target.value })} placeholder="e.g. Large" maxLength={255} />
                 </Field>
-                <Field label={`Price (${CURRENCY})`} hint={s.price.trim() && Number.isFinite(Number(s.price)) ? formatMoney(Number(s.price)) : undefined}>
-                  <Input type="number" min={0} step={1} value={s.price} onChange={(e) => setSku(i, { price: e.target.value })} required />
+                <Field label={`Price (${currency})`} hint={priceHint({ price: s.price, currency })}>
+                  <Input type="number" min={0} step={priceStep(currency)} value={s.price} onChange={(e) => setSku(i, { price: e.target.value })} required />
                 </Field>
                 <Field label="Weight (g)">
                   <Input type="number" min={0} step={0.01} value={s.weight} onChange={(e) => setSku(i, { weight: e.target.value })} />

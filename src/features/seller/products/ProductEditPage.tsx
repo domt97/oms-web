@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import type { Product } from '../../../domain/catalog';
 import { toAppError } from '../../../domain/errors';
-import { CURRENCY, formatMoney } from '../../../domain/money';
 import {
   classifyConflict,
   effectiveCode,
   emptySkuRow,
   removedSkus,
   nextProductStatuses,
+  priceHint,
+  priceStep,
   PRODUCT_LIMITS,
   productFormProblems,
   toEditForm,
@@ -21,6 +22,7 @@ import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '../../../shared/ui/ui';
 import { merchantBase, storeBase } from '../paths';
+import { StoreCurrencyProblem, useStoreCurrency } from '../stores/storeShared';
 
 interface Props {
   merchantId: string;
@@ -31,18 +33,28 @@ interface Props {
 export function ProductEditPage({ merchantId, storeId, productId }: Props) {
   const { products } = useServices();
   const product = useAsync(() => products.get(merchantId, storeId, productId), [products, merchantId, storeId, productId]);
+  const currency = useStoreCurrency(merchantId, storeId);
 
-  if (product.loading && !product.data) return <Loading />;
+  if ((product.loading && !product.data) || currency.loading) return <Loading />;
   if (product.error) return <ErrorBox error={product.error} title="Could not open the product" />;
   const p = product.data!;
   if (p.version == null) return <Empty>Editing needs a newer stores-service (update-product).</Empty>;
+  if (!currency.value) return <StoreCurrencyProblem state={currency} />;
   // Keyed by version: "Reload latest" brings a new version and resets every field.
-  return <EditForm key={p.version} merchantId={merchantId} storeId={storeId} product={p} onReloaded={product.setData} />;
+  return <EditForm key={p.version} merchantId={merchantId} storeId={storeId} product={p} currency={currency.value} onReloaded={product.setData} />;
 }
 
-function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: string; storeId: string; product: Product; onReloaded: (p: Product) => void }) {
+interface EditFormProps {
+  merchantId: string;
+  storeId: string;
+  product: Product;
+  currency: string;
+  onReloaded: (p: Product) => void;
+}
+
+function EditForm({ merchantId, storeId, product, currency, onReloaded }: EditFormProps) {
   const { products } = useServices();
-  const [form, setForm] = useState<ProductForm>(() => toEditForm(product));
+  const [form, setForm] = useState<ProductForm>(() => toEditForm(product, currency));
   const [conflict, setConflict] = useState<'stale' | 'code-in-use' | 'unknown' | null>(null);
   // A 409 is either a stale version or a SKU code used by another product: compare versions, never parse the text.
   const mounted = useMounted();
@@ -117,7 +129,7 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
         <Card
           title="Options (SKUs)"
           actions={
-            <Button size="sm" disabled={form.skus.length >= PRODUCT_LIMITS.skus} onClick={() => set({ skus: [...form.skus, emptySkuRow()] })}>
+            <Button size="sm" disabled={form.skus.length >= PRODUCT_LIMITS.skus} onClick={() => set({ skus: [...form.skus, emptySkuRow(currency)] })}>
               + Option
             </Button>
           }
@@ -135,7 +147,7 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
                     <Input value={row.name} onChange={(e) => setSku(i, { name: e.target.value })} placeholder="e.g. Large" maxLength={255} />
                   </Field>
                   <Field label={`Price (${row.currency})`} hint={priceHint(row)}>
-                    <Input type="number" min={0} step={row.currency === CURRENCY ? 1 : 0.01} value={row.price} onChange={(e) => setSku(i, { price: e.target.value })} aria-invalid={invalid} />
+                    <Input type="number" min={0} step={priceStep(row.currency)} value={row.price} onChange={(e) => setSku(i, { price: e.target.value })} aria-invalid={invalid} />
                   </Field>
                   <Field label="Weight (g)">
                     <Input type="number" min={0} step={0.01} value={row.weight} onChange={(e) => setSku(i, { weight: e.target.value })} />
@@ -215,10 +227,4 @@ function EditForm({ merchantId, storeId, product, onReloaded }: { merchantId: st
       </form>
     </>
   );
-}
-
-/** Shows how the typed amount reads (e.g. "30.000" is thirty đồng, not thirty thousand). */
-function priceHint(row: SkuFormRow): string | undefined {
-  const value = Number(row.price);
-  return row.price.trim() && Number.isFinite(value) ? formatMoney(value, row.currency) : undefined;
 }

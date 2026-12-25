@@ -1,9 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
-import { hoursProblems, type BusinessHour, type Store } from '../../../domain/store';
+import { hoursProblems, storeCurrency, type BusinessHour, type Store } from '../../../domain/store';
 import { useAsync } from '../../../shared/lib/async';
 import { DAY_LABEL, STORE_STATUS_LABEL } from '../../../shared/lib/format';
 import { useServices } from '../../../shared/lib/services';
-import { Badge, ErrorBox, IdChip, Loading, PageHeader } from '../../../shared/ui/ui';
+import { Badge, Button, ErrorBox, IdChip, Loading, Notice, PageHeader } from '../../../shared/ui/ui';
 import { merchantBase } from '../paths';
 
 /** Loads a store; the demo storefront lists the stores opened in this browser. */
@@ -15,6 +15,26 @@ export function useStore(merchantId: string, storeId: string) {
     if (s && flags.demo) workspace.rememberStore({ id: s.id, merchantId, code: s.code, name: s.name });
   }, [state.data, merchantId, workspace, flags.demo]);
   return state;
+}
+
+/**
+ * Every price of a store is in the store's currency (BR-STO-09), so a product form is shown only once that is known.
+ * `value` stays undefined when the store cannot be read or has no usable settings: show `StoreCurrencyProblem`.
+ */
+export function useStoreCurrency(merchantId: string, storeId: string) {
+  const store = useStore(merchantId, storeId);
+  return { value: store.data && storeCurrency(store.data), loading: store.loading && !store.data, reloading: store.loading, error: store.error, reload: store.reload };
+}
+
+export function StoreCurrencyProblem({ state }: { state: ReturnType<typeof useStoreCurrency> }) {
+  return (
+    <div className="stack">
+      {state.error ? <ErrorBox error={state.error} title="Could not read the store's currency" /> : <Notice tone="error">This store has no currency in its settings, so prices cannot be entered.</Notice>}
+      <div>
+        <Button onClick={state.reload} loading={state.reloading}>Try again</Button>
+      </div>
+    </div>
+  );
 }
 
 export function StoreStatusBadge({ status }: { status: Store['status'] }) {
