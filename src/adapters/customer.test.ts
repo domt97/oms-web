@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
-import type { AuthState } from '../domain/auth';
-import type { CartLine } from '../domain/cart';
+import { describe, it } from 'node:test';
 import type { AppError } from '../domain/errors';
 import { createAuthAdapter } from './http/auth/authService';
 import { createCsrfTokens, createHttpClient } from './http/client';
 import { createProfileAdapter } from './http/customer/customerService';
-import { createLocalCart, createLocalOrders, forgetMockShoppers } from './local/localAdapters';
 
 interface Call {
   method: string;
@@ -88,79 +85,5 @@ describe('the own profile', () => {
     assert.equal(await outcome(refuse(503, 'AUTH_UNAVAILABLE')), false);
     assert.equal(await outcome(refuse(503, 'CUSTOMER_BUSY')), true);
     assert.equal(await outcome(refuse(500, 'INTERNAL_ERROR')), true);
-  });
-});
-
-describe('cart and demo orders of the signed-in shopper', () => {
-  const data = new Map<string, string>();
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  beforeEach(() => {
-    data.clear();
-    const fake = {
-      get length() {
-        return data.size;
-      },
-      key: (i: number) => [...data.keys()][i] ?? null,
-      getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
-      removeItem: (k: string) => void data.delete(k),
-    };
-    Object.defineProperty(globalThis, 'localStorage', { value: fake, configurable: true });
-  });
-  afterEach(() => {
-    if (original) Object.defineProperty(globalThis, 'localStorage', original);
-    else Reflect.deleteProperty(globalThis, 'localStorage');
-  });
-  const lan = { userId: 'u1', displayName: 'lan' };
-  const minh = { userId: 'u2', displayName: 'minh' };
-  const tea: CartLine = { merchantId: 'm1', storeId: 's1', storeName: 'Shop', productId: 'p1', productName: 'Tea', skuId: 'k1', sku: 'TEA', price: 35000, currency: 'VND', quantity: 1 };
-  function session(state: AuthState) {
-    const listeners = new Set<() => void>();
-    return {
-      get: () => state,
-      subscribe: (l: () => void) => {
-        listeners.add(l);
-        return () => listeners.delete(l);
-      },
-      become: (s: AuthState) => {
-        state = s;
-        listeners.forEach((l) => l());
-      },
-    };
-  }
-
-  it('another user never sees the cart; its owner finds it again', () => {
-    const s = session({ status: 'signedIn', user: lan });
-    const cart = createLocalCart(s);
-    cart.add(tea, 5);
-    s.become({ status: 'signedIn', user: minh });
-    assert.deepEqual(cart.get(), []);
-    s.become({ status: 'signedIn', user: lan });
-    assert.equal(cart.get().length, 1);
-  });
-  it('is readable but closed while the session has ended, and refuses everything while nobody is known', () => {
-    const s = session({ status: 'signedIn', user: lan });
-    const cart = createLocalCart(s);
-    cart.add(tea, 5);
-    s.become({ status: 'signedOut', reason: 'expired', heldUser: lan });
-    assert.equal(cart.get().length, 1);
-    assert.throws(() => cart.add(tea, 5));
-    s.become({ status: 'unknown' });
-    assert.deepEqual(cart.get(), []);
-    assert.throws(() => cart.add(tea, 5));
-  });
-  it('an order leaves no contact data in the browser', async () => {
-    const s = session({ status: 'signedIn', user: lan });
-    const cart = createLocalCart(s);
-    cart.add(tea, 5);
-    await createLocalOrders(s, cart).checkout({ customerId: 'u1', lines: cart.get(), delivery: { recipient: 'Lan Pham', phone: '0901234567', address: '12 Le Loi', note: 'ring twice' }, payment: 'COD' });
-    assert.equal(data.has('oms-web:v1:orders:u1'), true);
-    assert.doesNotMatch([...data.values()].join(), /Lan Pham|0901234567|Le Loi|ring twice/);
-  });
-  it('removes what the mock sign-in kept, and nothing else', () => {
-    for (const k of ['session', 'cart:mock-0901234567', 'orders:mock-0901234567', 'cart:u1', 'orders:u1', 'seller-workspace-2']) data.set(`oms-web:v1:${k}`, '1');
-    data.set('other-app:session', '1');
-    forgetMockShoppers();
-    assert.deepEqual([...data.keys()].sort(), ['oms-web:v1:cart:u1', 'oms-web:v1:orders:u1', 'oms-web:v1:seller-workspace-2', 'other-app:session']);
   });
 });

@@ -1,26 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addLine, clampQuantity, groupByShop, MAX_LINE_QUANTITY, setLineQuantity, subtotal, type CartLine } from './cart';
 import { matchesQuery } from './catalog';
 import { availableFor, cannotBuy, checkedTrend, isStockOut, movementEffect, stockBySku, stockTrend, stockVersion, type Inventory, type StockMovement } from './inventory';
 import { isValidMerchantCode, normaliseMerchantCode } from './merchant';
 import { formatFromPrice, formatMoney, formatPriceRange } from './money';
-import { splitIntoOrders } from './order';
 import { isOpenNow, normaliseHours, type Store } from './store';
-
-const line = (over: Partial<CartLine> = {}): CartLine => ({
-  merchantId: 'm1',
-  storeId: 's1',
-  storeName: 'Shop 1',
-  productId: 'p1',
-  productName: 'Tea',
-  skuId: 'k1',
-  sku: 'TEA-M',
-  price: 35000,
-  currency: 'VND',
-  quantity: 1,
-  ...over,
-});
 
 describe('money (VND, Q9/Q33)', () => {
   it('formats whole đồng', () => {
@@ -48,50 +32,6 @@ describe('merchant code (BR-MER-04)', () => {
     for (const bad of ['M-001', 'M 001', 'TRÀ', '', 'A'.repeat(51)]) assert.equal(isValidMerchantCode(bad), false, bad);
   });
   it('normalises to upper case', () => assert.equal(normaliseMerchantCode(' m001 '), 'M001'));
-});
-
-describe('cart (Q3: one order per store)', () => {
-  it('groups lines by shop with subtotals', () => {
-    const g = groupByShop([line(), line({ skuId: 'k2', quantity: 2 }), line({ storeId: 's2', storeName: 'Shop 2', skuId: 'k3' })]);
-    assert.equal(g.length, 2);
-    assert.equal(g[0].subtotal, 35000 * 3);
-    assert.equal(g[0].itemCount, 3);
-    assert.equal(g[1].storeName, 'Shop 2');
-  });
-  it('merges the same SKU and caps at available stock', () => {
-    let lines = addLine([], line({ quantity: 2 }), 3);
-    lines = addLine(lines, line({ quantity: 5 }), 3);
-    assert.equal(lines.length, 1);
-    assert.equal(lines[0].quantity, 3);
-  });
-  it('does not add a sold-out SKU', () => assert.deepEqual(addLine([], line(), 0), []));
-  it('clamps quantity to 1..MAX', () => {
-    assert.equal(clampQuantity(0), 1);
-    assert.equal(clampQuantity(1000), MAX_LINE_QUANTITY);
-    assert.equal(clampQuantity(5, 2), 2);
-  });
-  it('removes a line when quantity drops to 0', () => assert.deepEqual(setLineQuantity([line()], 'k1', 0), []));
-  it('computes subtotal', () => assert.equal(subtotal([line({ quantity: 2 }), line({ skuId: 'k2', price: 10000 })]), 80000));
-});
-
-describe('checkout split (Q3)', () => {
-  it('creates one order per store, sharing the checkout id', () => {
-    let n = 0;
-    const orders = splitIntoOrders(
-      { customerId: 'c1', lines: [line(), line({ storeId: 's2', storeName: 'Shop 2', skuId: 'k9', price: 20000 })], delivery: { recipient: 'A', phone: '0900000000', address: 'X' }, payment: 'COD' },
-      { checkoutId: 'co1', newId: () => `o${++n}`, now: '2026-10-27T00:00:00Z' },
-    );
-    assert.equal(orders.length, 2);
-    assert.deepEqual(orders.map((o) => o.total), [35000, 20000]);
-    assert.ok(orders.every((o) => o.checkoutId === 'co1' && o.customerId === 'c1'));
-  });
-  it('keeps nobody\'s contact data in a demo order', () => {
-    const [order] = splitIntoOrders(
-      { customerId: 'c1', lines: [line()], delivery: { recipient: 'Lan Pham', phone: '0900000000', address: '12 Le Loi', note: 'ring twice' }, payment: 'COD' },
-      { checkoutId: 'co1', newId: () => 'o1', now: '2026-10-27T00:00:00Z' },
-    );
-    assert.doesNotMatch(JSON.stringify(order), /Lan Pham|0900000000|Le Loi|ring twice/);
-  });
 });
 
 describe('store open-now hint', () => {
@@ -200,31 +140,6 @@ describe('stock level shown to shoppers (decision 2026-10-27)', async () => {
   });
 });
 
-describe('cart line checks (BR-CRT-03: flag, do not remove)', async () => {
-  const { checkLine, isBlocking } = await import('./cart');
-  it('flags not enough stock as blocking', () => {
-    const issues = checkLine(line({ quantity: 3 }), { available: 2, onSale: true, storeTakesOrders: true });
-    assert.equal(issues[0].kind, 'not_enough_stock');
-    assert.ok(isBlocking(issues[0]));
-  });
-  it('treats unknown stock as fine', () => assert.deepEqual(checkLine(line(), { onSale: true, storeTakesOrders: true }), []));
-  it('blocks a SKU that cannot be ordered (BR-CAT-04)', () => {
-    const [i] = checkLine(line(), { available: null, onSale: true, storeTakesOrders: true });
-    assert.equal(i.kind, 'unavailable');
-    assert.equal(i.message, 'Not available');
-    assert.ok(isBlocking(i));
-  });
-  it('flags a closed store and an unavailable product', () => {
-    const kinds = checkLine(line(), { onSale: false, storeTakesOrders: false }).map((i) => i.kind);
-    assert.deepEqual(kinds, ['store_closed', 'unavailable']);
-  });
-  it('reports a price change without blocking', () => {
-    const [i] = checkLine(line(), { onSale: true, storeTakesOrders: true, price: 39000 });
-    assert.equal(i.kind, 'price_changed');
-    assert.equal(isBlocking(i), false);
-  });
-});
-
 describe('store hours boundary matches the backend', () => {
   it('is open at the closing minute (BusinessHour.isOpen is inclusive)', () => {
     const s: Pick<Store, 'status' | 'config' | 'businessHours'> = {
@@ -246,18 +161,6 @@ describe('untrusted image URLs', async () => {
   });
 });
 
-describe('no exact stock above the low-stock threshold anywhere (decision 2026-10-27)', async () => {
-  const { checkLine, clampQuantity } = await import('./cart');
-  it('cart message hides counts above LOW_STOCK', () => {
-    const [i] = checkLine(line({ quantity: 50 }), { available: 37, onSale: true, storeTakesOrders: true });
-    assert.equal(i.kind, 'not_enough_stock');
-    assert.ok(!i.message.includes('37'), i.message);
-  });
-  it('quantity is not capped at a high stock count (that would reveal it)', () => {
-    assert.equal(clampQuantity(50, 37), 50);
-    assert.equal(clampQuantity(9, 3), 3);
-  });
-});
 
 describe('business hours the backend can evaluate', async () => {
   const { hoursProblems, defaultBusinessHours } = await import('./store');

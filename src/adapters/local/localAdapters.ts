@@ -1,4 +1,3 @@
-import { addLine, setLineQuantity, type CartLine } from '../../domain/cart';
 import { shopperOf, type AuthState } from '../../domain/auth';
 import { AppError } from '../../domain/errors';
 import { phoneProblem } from '../../domain/customer';
@@ -6,91 +5,62 @@ import { splitIntoOrders, type Order } from '../../domain/order';
 import type { CartPort, Observable, OrderPort, SellerWorkspacePort, WorkspaceState } from '../../ports';
 import { createPersistentStore, isArray, isObject, newId, removeStored, takeStored, type PersistentStore } from './storage';
 
-// TEMPORARY adapters until cart-service and the shopper's side of order-service exist (docs/architecture.md §4).
-
-/** The session, as far as these adapters need it. */
-type Session = Observable<AuthState>;
+// TEMPORARY adapters until the shopper's side of order-service exists (docs/architecture.md §4).
 
 /**
- * Until customers had real accounts a mock one was kept here: name and phone, and by phone number a cart and orders with
- * the address. All of it goes.
+ * What older builds kept here goes: the carts, which are on the server now (dropped, not moved: ADR 0011 K5), and of the mock
+ * sign-in the name and phone, and by phone number the orders with the address.
  */
-export function forgetMockShoppers(): void {
-  removeStored((name) => name === 'session' || name.startsWith('cart:mock-') || name.startsWith('orders:mock-'));
+export function forgetOldShopperData(): void {
+  removeStored((name) => name === 'session' || name.startsWith('cart:') || name.startsWith('orders:mock-'));
 }
 
 /**
- * Per-customer store that follows the session: BR-CRT-01 (one cart per logged-in customer), so another user never sees
- * this one's cart. Signed out = empty; writable only while signed in.
+ * MOCK order placement: empties the cart on the server, splits per store (BR-ORD-01) and keeps the orders in the browser, per
+ * customer, so another user never sees them. Who receives them and where is not kept.
+ * It does NOT reserve stock, is not all-or-nothing (BR-ORD-14) and has no delivery fee (BR-PRC-03).
  */
-function perCustomer<T>(session: Session, name: string, initial: T, isValid: (v: unknown) => v is T) {
-  const stores = new Map<string, PersistentStore<T>>();
+export function createLocalOrders(session: Observable<AuthState>, cart: Pick<CartPort, 'clear'>): OrderPort {
+  const none: Order[] = [];
+  const stores = new Map<string, PersistentStore<Order[]>>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
-  const storeOf = (userId: string): PersistentStore<T> => {
+  const storeOf = (userId: string): PersistentStore<Order[]> => {
     let s = stores.get(userId);
     if (!s) {
-      s = createPersistentStore<T>(`${name}:${userId}`, initial, isValid);
+      s = createPersistentStore<Order[]>(`orders:${userId}`, none, isArray);
       s.subscribe(notify);
       stores.set(userId, s);
     }
     return s;
   };
   session.subscribe(notify);
+  let inFlight = false;
   return {
-    get: (): T => {
+    get: () => {
       const shopper = shopperOf(session.get());
-      return shopper ? storeOf(shopper.userId).get() : initial;
+      return shopper ? storeOf(shopper.userId).get() : none;
     },
-    subscribe(l: () => void) {
+    subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    update(fn: (t: T) => T) {
-      const shopper = shopperOf(session.get());
-      if (!shopper?.mayWrite) throw new AppError(401, 'Sign in to use the cart.');
-      storeOf(shopper.userId).update(fn);
-    },
-  };
-}
-
-export function createLocalCart(session: Session): CartPort {
-  const empty: CartLine[] = [];
-  const store = perCustomer<CartLine[]>(session, 'cart', empty, isArray);
-  return {
-    get: store.get,
-    subscribe: store.subscribe,
-    add: (line, available) => store.update((lines) => addLine(lines, line, available)),
-    setQuantity: (skuId, quantity) => store.update((lines) => setLineQuantity(lines, skuId, quantity)),
-    remove: (skuId) => store.update((lines) => lines.filter((l) => l.skuId !== skuId)),
-    clear: () => store.update(() => []),
-  };
-}
-
-/**
- * MOCK order placement: splits per store (BR-ORD-01) and keeps orders in the browser.
- * Who receives them and where is not kept.
- * It does NOT validate or reserve stock, is not all-or-nothing (BR-ORD-14) and has no delivery fee (BR-PRC-03).
- */
-export function createLocalOrders(session: Session, cart: CartPort): OrderPort {
-  const empty: Order[] = [];
-  const store = perCustomer<Order[]>(session, 'orders', empty, isArray);
-  let inFlight = false;
-  return {
-    get: store.get,
-    subscribe: store.subscribe,
     async checkout(req) {
+      // Every check comes first: once the cart is empty, the orders must be written.
       const shopper = shopperOf(session.get());
       if (!shopper?.mayWrite || shopper.userId !== req.customerId) throw new AppError(401, 'Sign in to place an order.');
-      if (req.lines.length === 0) throw new AppError(400, 'Your cart is empty.');
+      const { cartId, version, stores: shops } = req.cart;
+      if (cartId === undefined || version === undefined || shops.length === 0) throw new AppError(400, 'Your cart is empty.');
+      if (req.cart.checkoutBlocked) throw new AppError(409, 'Some items need attention.');
       const wrongPhone = phoneProblem(req.delivery.phone);
       if (wrongPhone) throw new AppError(400, wrongPhone);
       if (inFlight) throw new AppError(409, 'Your order is already being placed.');
       inFlight = true;
       try {
+        await cart.clear(req.customerId, cartId, version);
         const orders = splitIntoOrders(req, { checkoutId: newId(), newId, now: new Date().toISOString() });
-        store.update((all) => [...orders, ...all]);
-        cart.clear();
+        // For the customer who ordered, whoever is signed in by now.
+        storeOf(req.customerId).update((all) => [...orders, ...all]);
         return orders;
       } finally {
         inFlight = false;

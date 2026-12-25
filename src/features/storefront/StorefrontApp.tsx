@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { itemCount } from '../../domain/cart';
 import { createActivityReporter } from '../../shared/lib/activity';
 import { retryLoadsAfterSignIn, useObservable } from '../../shared/lib/async';
 import { Link, navigate, Routes, useLocation, type Route } from '../../shared/lib/router';
@@ -69,8 +68,40 @@ function useSessionWhileShopping() {
   }, [state]);
 }
 
+/** Another tab or device may have changed the cart; asked for when the tab is shown, at most this often. */
+const COUNT_MS = 30_000;
+
+/** Keeps the number on the cart icon. It is not activity for the cart's 7 days (BR-CRT-05). */
+function useCartCount() {
+  const { cart, auth } = useServices();
+  const { path } = useLocation();
+  const state = useObservable(auth);
+  const userId = state.status === 'signedIn' ? state.user.userId : undefined;
+  useEffect(() => {
+    if (userId) void cart.refreshCount();
+  }, [cart, userId]);
+
+  // The cart page loads again when the count is newer, so there every return counts.
+  const onCartPage = path === '/cart';
+  useEffect(() => {
+    const reporter = createActivityReporter({ report: cart.refreshCount, everyMs: COUNT_MS, retryMs: COUNT_MS });
+    const onShown = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (onCartPage) void cart.refreshCount();
+      else reporter.active();
+    };
+    window.addEventListener('focus', onShown);
+    document.addEventListener('visibilitychange', onShown);
+    return () => {
+      window.removeEventListener('focus', onShown);
+      document.removeEventListener('visibilitychange', onShown);
+    };
+  }, [cart, onCartPage]);
+}
+
 export function StorefrontApp() {
   useSessionWhileShopping();
+  useCartCount();
   return (
     <div className="sf-app">
       <Header />
@@ -83,9 +114,9 @@ export function StorefrontApp() {
 }
 
 function Header() {
-  const { cart, auth } = useServices();
-  const lines = useObservable(cart);
-  const signedIn = useObservable(auth).status === 'signedIn';
+  const { cart } = useServices();
+  /** Undefined: not known, or nobody is signed in. */
+  const count = useObservable(cart)?.itemCount;
   const { path, search } = useLocation();
   // Keep the box in sync with the URL, keyed on the string value (URLSearchParams is a new object each render).
   const urlQuery = path === '/search' || path === '/' ? (search.get('q') ?? '') : '';
@@ -98,7 +129,6 @@ function Header() {
     e.preventDefault();
     navigate(`/search?q=${encodeURIComponent(q.trim())}`);
   };
-  const count = signedIn ? itemCount(lines) : 0;
 
   return (
     <header className="sf-header">
@@ -121,9 +151,9 @@ function Header() {
         <Link to="/orders" className="top-link" aria-label="My orders">
           <ReceiptIcon /> <span className="hide-sm">Orders</span>
         </Link>
-        <Link to="/cart" className="top-link" aria-label={signedIn ? `Cart, ${count} items` : 'Cart'}>
+        <Link to="/cart" className="top-link" aria-label={count === undefined ? 'Cart' : `Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
           <CartIcon size={22} /> <span className="hide-sm">Cart</span>
-          {count > 0 && <span className="sf-count">{count > 99 ? '99+' : count}</span>}
+          {count !== undefined && count > 0 && <span className="sf-count">{count > 99 ? '99+' : count}</span>}
         </Link>
         <Account />
       </div>

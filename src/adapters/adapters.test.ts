@@ -398,46 +398,13 @@ describe('aggregating catalog (temporary storefront read model)', () => {
     const { catalog } = fakes({ shops: [] });
     assert.deepEqual(await catalog.stock('p'), { K: 2 });
   });
-  it('flags a deleted product in the cart as unavailable', async () => {
-    const { catalog } = fakes({ shops: [] });
-    const { checks, failedCalls } = await catalog.checkCart([
-      { merchantId: 'm1', storeId: 'a', storeName: 'a', productId: 'p', productName: 'x', skuId: 'k', sku: 'K', price: 1, currency: 'VND', quantity: 1 },
-    ]);
-    assert.equal(checks.k.onSale, false);
-    assert.equal(checks.k.available, 2);
-    assert.equal(failedCalls, 0, 'a 404 is a fact, not a failure');
-  });
-  it('marks a cart SKU without an inventory record as not orderable (BR-CAT-04)', async () => {
-    const { catalog } = fakes({ shops: [] });
-    const { checks } = await catalog.checkCart([
-      { merchantId: 'm1', storeId: 'a', storeName: 'a', productId: 'p', productName: 'x', skuId: 'z', sku: 'NO-RECORD', price: 1, currency: 'VND', quantity: 1 },
-    ]);
-    assert.equal(checks.z.available, null);
-  });
   it('marks every SKU of a product with no inventory record as not orderable (BR-CAT-04)', async () => {
     const { catalog } = fakes({ shops: [], inventory: async () => [] });
     assert.deepEqual(await catalog.stock('p'), {});
-    const { checks, failedCalls } = await catalog.checkCart([
-      { merchantId: 'm1', storeId: 'a', storeName: 'a', productId: 'p', productName: 'x', skuId: 'k', sku: 'K', price: 1, currency: 'VND', quantity: 1 },
-    ]);
-    assert.equal(checks.k.available, null);
-    assert.equal(failedCalls, 0);
   });
-  it('keeps stock unknown (undefined, counted as a failed call) when inventory cannot be read', async () => {
+  it('keeps the stock unknown when inventory cannot be read', async () => {
     const { catalog } = fakes({ shops: [], inventory: async () => { throw new AppError(503, 'down'); } });
     await assert.rejects(catalog.stock('p'));
-    const { checks, failedCalls } = await catalog.checkCart([
-      { merchantId: 'm1', storeId: 'a', storeName: 'a', productId: 'p', productName: 'x', skuId: 'k', sku: 'K', price: 1, currency: 'VND', quantity: 1 },
-    ]);
-    assert.equal(checks.k.available, undefined);
-    assert.equal(failedCalls, 1);
-  });
-  it('counts failed calls in a cart check', async () => {
-    const { catalog } = fakes({ shops: [], failingStore: 'a' });
-    const { failedCalls } = await catalog.checkCart([
-      { merchantId: 'm1', storeId: 'a', storeName: 'a', productId: 'p', productName: 'x', skuId: 'k', sku: 'K', price: 1, currency: 'VND', quantity: 1 },
-    ]);
-    assert.equal(failedCalls, 1);
   });
   it('caches stores per (merchant, store): another merchant id is not served from cache', async () => {
     const { calls, catalog } = fakes({ shops: [] });

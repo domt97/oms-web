@@ -160,7 +160,7 @@ function ProfileForm({ userId, initial, onSaved }: { userId: string; initial: Pr
         )}
         {done && (
           <div className="notice notice-ok" role="status">
-            {done === 'saved' ? 'Saved.' : 'Your details are deleted. You are still signed in, and your work for shops is not affected.'}
+            {done === 'saved' ? 'Saved.' : 'Your details are deleted. You are still signed in; your cart and your work for shops are not affected.'}
           </div>
         )}
         <div className="row">
@@ -184,7 +184,7 @@ function ProfileForm({ userId, initial, onSaved }: { userId: string; initial: Pr
               </Button>
             ))}
         </div>
-        {confirming && <p className="small muted">Deletes your name and phone number here. Your sign-in stays, and so does your work for shops.</p>}
+        {confirming && <p className="small muted">Deletes your name and phone number here. Your sign-in stays, and so do your cart and your work for shops.</p>}
       </form>
     </Card>
   );

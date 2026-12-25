@@ -16,16 +16,16 @@ npm install
 npm run dev            # http://localhost:5173  (Seller Centre: http://localhost:5173/seller)
 ```
 
-Start the backends first (`development` infra with Keycloak and Redis, then stores-service, inventory-service, auth-service
-and oms-gateway with the `localdev` profile). The dev server proxies `/v1/` and `/auth/` → oms-gateway `:8078`, so the API
+Start the backends first (`development` infra with Keycloak and Redis, then stores-service, inventory-service, customer-service, cart-service,
+auth-service and oms-gateway with the `localdev` profile). The dev server proxies `/v1/` and `/auth/` → oms-gateway `:8078`, so the API
 needs no CORS setup; it must run on port 5173, the only origin the gateway accepts locally. The product
 import uploads the file straight to LocalStack (`http://localhost:4566`) with a presigned URL; the `development` Terraform
 allows that origin (`web_origins`). Other hosts:
 copy `.env.example` to `.env`.
 
 Try it: open `/seller`, create an account and sign in, register a merchant, create a store and a product, press **Refresh** until stock appears,
-receive some stock, then open `/` — the shop and product are listed (demo mode), sign in with any name and a
-Vietnamese phone number, add to cart and check out.
+receive some stock, then open `/` — the shop and product are listed (demo mode), open the product,
+add it to the cart and check out (demo) with the same account.
 
 ## Scripts
 
@@ -47,9 +47,9 @@ Serve it behind a reverse proxy that routes `/v1/` and `/auth/` to oms-gateway (
 
 | Real (backend) | Temporary (front end, replaceable behind a port) |
 |----------------|--------------------------------------------------|
-| One sign-in for shoppers and staff, sign-up, change password; the shopper's name and phone; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
+| One sign-in for shoppers and staff, sign-up, change password; the shopper's name and phone; the shopper's cart; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
 | | Categories: static word lists |
-| | The shopper's cart and orders: kept in the browser; checkout does not reserve stock or notify shops |
+| | Checkout and the shopper's orders: a demo, kept in the browser; placing one empties the cart, reserves no stock and notifies no shop |
 | | Seller list of closures: remembered in the browser (no list API yet) |
 
 Backend gaps the UI works around are listed in `docs/architecture.md` §1 and §4.

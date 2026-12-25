@@ -9,6 +9,9 @@ import { Img, Notice, Skeleton } from '../../shared/ui/ui';
 export const productPath = (p: { merchantId: string; storeId: string; id: string }) => `/product/${p.merchantId}/${p.storeId}/${p.id}`;
 export const shopPath = (s: { merchantId: string; storeId: string }) => `/shop/${s.merchantId}/${s.storeId}`;
 
+/** The cart takes the items of a closed shop, its checkout waits (BR-STO-02). Pre-order is not built (BR-STO-06). */
+export const CLOSED_NOW = 'you can add items and check out when it opens';
+
 /** `large`: the photo fills the card (layout, not promotion). */
 export function ProductCard({ product, showShop = true, large }: { product: Card; showShop?: boolean; large?: boolean }) {
   return (

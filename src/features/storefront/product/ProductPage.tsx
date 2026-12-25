@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { shopperGate } from '../../../domain/auth';
-import { clampQuantity } from '../../../domain/cart';
+import { addedText, addError, afterFailedAdd, clampQuantity, nextAdd, type OpenAdd } from '../../../domain/cart';
 import { sellableSkus, sortedImages } from '../../../domain/catalog';
+import { toAppError } from '../../../domain/errors';
 import { availableFor, cannotBuy, stockLevel } from '../../../domain/inventory';
 import { formatMoney } from '../../../domain/money';
 import { isUuid } from '../../../domain/ids';
@@ -9,10 +10,11 @@ import { isOpenNow, takesOrders } from '../../../domain/store';
 import { useAsync, useMounted, useObservable } from '../../../shared/lib/async';
 import { Link, navigate, useLocation } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
+import { newUuid } from '../../../shared/lib/uuid';
 import { CartIcon } from '../../../shared/ui/icons';
 import { Button, ButtonLink, Empty, ErrorBox, Img, Loading, Notice, Toast } from '../../../shared/ui/ui';
 import { loginPath } from '../account/afterSignIn';
-import { shopPath, ShopAvatar, StockText } from '../components';
+import { CLOSED_NOW, shopPath, ShopAvatar, StockText } from '../components';
 
 interface Props {
   merchantId: string;
@@ -32,8 +34,10 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
   const [qty, setQty] = useState(1);
   const [image, setImage] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'cart' | 'buy'>();
-  const [nobodyKnows, setNobodyKnows] = useState(false);
+  const [adding, setAdding] = useState<'cart' | 'buy'>();
+  const [problem, setProblem] = useState<string>();
+  const busy = useRef(false);
+  const openAdd = useRef<OpenAdd>(undefined);
 
   const missing = !isUuid(productId) || !isUuid(merchantId) || !isUuid(storeId) || product.error?.isNotFound || product.error?.status === 400;
   if (missing || (product.data && product.data.status !== 'ACTIVE'))
@@ -62,14 +66,24 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
   // The shop must be loaded and taking orders (BR-STO-02); otherwise the buttons stay disabled with a reason.
   const canOrder = p.status === 'ACTIVE' && !!sku && !soldOut && !!store && takesOrders(store);
 
+  const addToCart = async (thenGoToCart: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setAdding(thenGoToCart ? 'buy' : 'cart');
+    setProblem(undefined);
+    try {
+      await add(thenGoToCart);
+    } finally {
+      busy.current = false;
+      setAdding(undefined);
+    }
+  };
+
   const add = async (thenGoToCart: boolean) => {
-    setNobodyKnows(false);
     let gate = shopperGate(auth.get());
     if (gate === 'wait' || gate === 'retry') {
-      setAsking(thenGoToCart ? 'buy' : 'cart');
       await auth.refresh();
       if (!isMounted()) return; // the shopper went on: nothing is added behind their back
-      setAsking(undefined);
       gate = shopperGate(auth.get());
     }
     if (gate === 'signIn') {
@@ -77,30 +91,25 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
       navigate(loginPath(path, 'cart'));
       return;
     }
-    if (gate !== 'go') {
-      setNobodyKnows(true);
+    const now = auth.get();
+    if (now.status !== 'signedIn') {
+      setProblem('Cannot check whether you are signed in. Nothing was added. Try again.');
       return;
     }
-    if (!sku || !store) return;
-    cart.add(
-      {
-        merchantId,
-        storeId,
-        storeName: store.name,
-        productId: p.id,
-        productName: p.name,
-        skuId: sku.id,
-        sku: sku.sku,
-        skuName: sku.name,
-        price: sku.price,
-        currency: sku.currency,
-        thumbnailUrl: p.thumbnailUrl ?? images[0]?.imageUrl,
-        quantity: qty,
-      },
-      leftCount,
-    );
-    if (thenGoToCart) navigate('/cart');
-    else setToast('Added to your cart');
+    if (!sku) return;
+    const sending = nextAdd(openAdd.current, now.user.userId, { merchantId, storeId, productId: p.id, sku: sku.sku, quantity: qty }, newUuid);
+    openAdd.current = sending;
+    try {
+      const line = await cart.add(sending.userId, sending.item, sending.key);
+      openAdd.current = undefined;
+      if (!isMounted()) return;
+      if (thenGoToCart) navigate('/cart');
+      else setToast(addedText(line));
+    } catch (e) {
+      const failure = toAppError(e);
+      openAdd.current = afterFailedAdd(sending, failure);
+      setProblem(addError(failure, openAdd.current));
+    }
   };
 
   return (
@@ -177,18 +186,18 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
           )}
           {store && !takesOrders(store) && <Notice tone="warn">This shop is not taking orders right now.</Notice>}
           {store && takesOrders(store) && !isOpenNow(store) && (
-            <span className="small muted">The shop is outside business hours{store.config?.allowPreOrder ? ' — you can pre-order.' : '.'}</span>
+            <span className="small muted">The shop is closed right now: {CLOSED_NOW}.</span>
           )}
 
           <div className="row">
-            <Button className="btn-lg" onClick={() => void add(false)} loading={asking === 'cart'} disabled={!canOrder || !!asking}>
+            <Button className="btn-lg" onClick={() => void addToCart(false)} loading={adding === 'cart'} disabled={!canOrder || !!adding}>
               <CartIcon size={18} /> Add to cart
             </Button>
-            <Button className="btn-lg" variant="primary" onClick={() => void add(true)} loading={asking === 'buy'} disabled={!canOrder || !!asking}>
+            <Button className="btn-lg" variant="primary" onClick={() => void addToCart(true)} loading={adding === 'buy'} disabled={!canOrder || !!adding}>
               Buy now
             </Button>
           </div>
-          {nobodyKnows && <Notice tone="error">Cannot check whether you are signed in. Nothing was added. Try again.</Notice>}
+          {problem && <Notice tone="error">{problem}</Notice>}
           {session.status === 'signedOut' && <span className="small muted">You will be asked to sign in first.</span>}
         </div>
       </section>

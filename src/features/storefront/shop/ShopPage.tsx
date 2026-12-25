@@ -5,7 +5,7 @@ import { useAsync } from '../../../shared/lib/async';
 import { STORE_STATUS_LABEL } from '../../../shared/lib/format';
 import { useServices } from '../../../shared/lib/services';
 import { Badge, Empty, ErrorBox, Loading, Notice, Pager } from '../../../shared/ui/ui';
-import { ProductGrid, ProductGridSkeleton, ShopAvatar } from '../components';
+import { CLOSED_NOW, ProductGrid, ProductGridSkeleton, ShopAvatar } from '../components';
 
 export function ShopPage({ merchantId, storeId }: { merchantId: string; storeId: string }) {
   const { catalog } = useServices();
@@ -32,7 +32,7 @@ export function ShopPage({ merchantId, storeId }: { merchantId: string; storeId:
             {!takesOrders(s) ? <Badge tone="danger">{STORE_STATUS_LABEL[s.status]}</Badge> : <Badge tone={open ? 'ok' : 'warn'}>{open ? 'Open now' : 'Closed now'}</Badge>}
             {today && <span>{today.closed ? 'Closed today' : `Today ${today.openingTime} – ${today.closingTime}`}</span>}
             {s.config?.preparationTimeMinutes ? <span>· ready in ~{s.config.preparationTimeMinutes} min</span> : null}
-            {s.config?.allowPreOrder && <span>· takes pre-orders</span>}
+            {takesOrders(s) && !open && <span>· {CLOSED_NOW}</span>}
           </div>
         </div>
       </section>
