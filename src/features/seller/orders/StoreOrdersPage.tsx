@@ -4,10 +4,12 @@ import {
   decideOrder,
   decisionText,
   failureTitle,
+  needsAttention,
   rejectReasonLabel,
   resolveNote,
   secondsLeft,
   STAFF_REJECT_REASONS,
+  statusBadge,
   storeOrdersError,
   withNote,
   type Decision,
@@ -116,14 +118,14 @@ export function StoreOrdersPage({ merchantId, storeId }: Ids) {
           {notes
             .filter((n) => n.result || !(tab === 'PLACED' && isListed(n.order.id))) // else its card shows it
             .map((n) => (
-              <Notice key={n.order.id} tone={n.error ? 'error' : n.result?.asAsked ? 'ok' : 'warn'}>
+              <Notice key={n.order.id} tone={n.error ? 'error' : n.result && !needsAttention(n.result) ? 'ok' : 'warn'}>
                 <div className="row between">
                   <span>
                     {n.result && decisionText(n.result)}
                     {n.error && (
                       <>
                         <strong>{failureTitle(n)}.</strong> {n.error.message}
-                        {waiting.data && !isListed(n.order.id) && ' It is no longer in the waiting list: look under Accepted or Rejected.'}
+                        {waiting.data && !isListed(n.order.id) && ' It is no longer in the waiting list.'}
                       </>
                     )}
                     {n.result?.order.rejectReason === 'OUT_OF_STOCK' && <CorrectStock merchantId={merchantId} storeId={storeId} readOnly={membership !== undefined && !can(membership.role, 'adjustStock')} />}
@@ -266,6 +268,10 @@ function WaitingOrder({ order, left, note, done, pending, decide }: { order: Sto
 function DecidedOrders({ merchantId, storeId, list }: Ids & { list: 'ACCEPTED' | 'REJECTED' }) {
   const { storeOrders } = useServices();
   const orders = useKeyset((after) => storeOrders.list(merchantId, storeId, list, after), storeId);
+  const badge = (o: StoreOrder) => {
+    const { label, tone } = statusBadge(o);
+    return <Badge tone={tone}>{label}</Badge>;
+  };
   return (
     <>
       <div>
@@ -276,11 +282,7 @@ function DecidedOrders({ merchantId, storeId, list }: Ids & { list: 'ACCEPTED' |
       {orders.error && <ErrorBox error={storeOrdersError(orders.error)} title="Could not load the orders" />}
       {orders.loaded && orders.items.length === 0 && <Empty>{list === 'ACCEPTED' ? 'No accepted orders yet.' : 'No rejected orders.'}</Empty>}
       {orders.items.map((o) => (
-        <Card
-          key={o.id}
-          title={o.orderNumber}
-          actions={o.status === 'ACCEPTED' ? <Badge tone="ok">Accepted</Badge> : <Badge tone="danger">{o.rejectReason ? rejectReasonLabel(o.rejectReason) : 'Rejected'}</Badge>}
-        >
+        <Card key={o.id} title={o.orderNumber} actions={badge(o)}>
           <OrderLines order={o} />
         </Card>
       ))}
