@@ -1,7 +1,7 @@
 // Ports: what the UI needs, independent of where data comes from (HTTP, mock, storage).
 // Features depend on these interfaces only; app/services.ts picks the adapters.
 
-import type { CartLine, LineCheck } from '../domain/cart';
+import type { AddedLine, Cart, CartCount, CartItem } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Profile, ProfileDetails } from '../domain/customer';
 import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
@@ -56,8 +56,6 @@ export interface CatalogPort {
   getProduct(merchantId: string, storeId: string, productId: string): Promise<Product>;
   /** Available quantity per SKU code; undefined = unknown. Never exposes on-hand or reserved counts. */
   stock(productId: string): Promise<StockBySku>;
-  /** Fresh facts for cart lines, keyed by skuId (BR-CRT-03); `failedCalls` > 0 means some facts are unknown. */
-  checkCart(lines: CartLine[]): Promise<{ checks: Record<string, LineCheck>; failedCalls: number }>;
 }
 
 /** Where the storefront's shop list comes from until a public catalog exists. */
@@ -75,16 +73,27 @@ export interface CategoryPort {
   list(): Category[];
 }
 
-/** The signed-in customer's cart (BR-CRT-01: one cart per logged-in customer). Empty when signed out. */
-export interface CartPort extends Observable<CartLine[]> {
-  add(line: CartLine, available?: number): void;
-  setQuantity(skuId: string, quantity: number): void;
-  remove(skuId: string): void;
-  clear(): void;
+/**
+ * The signed-in customer's cart on the server (BR-CRT-01, 05). Observed: how much is in it, as far as known (undefined = not known,
+ * or nobody signed in). `userId` is the user the page was loaded for: when someone else is signed in by now, every call rejects with
+ * SIGNED_IN_USER_CHANGED and gives or changes nothing.
+ */
+export interface CartPort extends Observable<CartCount | undefined> {
+  /** Asks for the count; the 7 days of the cart go on. Never rejects, false = nobody signed in or no answer. */
+  refreshCount(): Promise<boolean>;
+  /** With current prices and flags. Counts as activity (BR-CRT-05). */
+  load(userId: string): Promise<Cart>;
+  /** Counts once per `key`, a UUID; `domain/cart.ts` `nextAdd` says which one. Undefined: added by an earlier try and removed since. */
+  add(userId: string, item: CartItem, key: string): Promise<AddedLine | undefined>;
+  /** Both may be sent again. They give the state after the change. */
+  setQuantity(userId: string, lineId: string, quantity: number): Promise<CartCount>;
+  remove(userId: string, lineId: string): Promise<CartCount>;
+  /** Empties the cart as it was shown; 409 CART_CHANGED when it is not that any more. Also succeeds when it is empty already. */
+  clear(userId: string, cartId: string, version: number): Promise<void>;
 }
 
 export interface OrderPort extends Observable<Order[]> {
-  /** Places one order per store (BR-ORD-01). Orders of the signed-in customer only. */
+  /** Empties the cart that is shown, then places one order per store (BR-ORD-01). Orders of the signed-in customer only. */
   checkout(req: CheckoutRequest): Promise<Order[]>;
 }
 

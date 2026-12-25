@@ -1,28 +1,44 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { groupByShop, subtotal } from '../../../domain/cart';
-import { formatMoney } from '../../../domain/money';
+import { useEffect, useState, type FormEvent } from 'react';
+import { cartLoadError, isUnclear, placeError, storeItemCount, type Cart } from '../../../domain/cart';
 import { formatPhone, phoneProblem } from '../../../domain/customer';
+import { formatMoney } from '../../../domain/money';
 import type { PaymentMethod } from '../../../domain/order';
-import { useAction, useAsync, useObservable } from '../../../shared/lib/async';
-import { navigate, Redirect } from '../../../shared/lib/router';
+import { useAction, useAsync, useMounted } from '../../../shared/lib/async';
+import { plural } from '../../../shared/lib/format';
+import { Link, navigate, Redirect } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
-import { Button, Card, ErrorBox, Field, Input, MockNotice, Textarea } from '../../../shared/ui/ui';
+import { Button, Card, Field, Input, Loading, MockNotice, Notice, Textarea } from '../../../shared/ui/ui';
 import { RequireSignIn } from '../account/RequireSignIn';
-import { useCartChecks } from '../cart/useCartChecks';
 
 export function CheckoutPage() {
   return (
     <RequireSignIn what="checkout">
-      {(user) => <Checkout userId={user.userId} />}
+      {(user) => <LoadedCheckout userId={user.userId} />}
     </RequireSignIn>
   );
 }
 
-function Checkout({ userId }: { userId: string }) {
-  const { cart, orders, profile } = useServices();
-  const lines = useObservable(cart);
-  const groups = groupByShop(lines);
-  const { blocking, checking } = useCartChecks(lines);
+/** Loads the cart once: what the shopper sees is what is placed, and it stays while an unclear try is repeated. */
+function LoadedCheckout({ userId }: { userId: string }) {
+  const { cart } = useServices();
+  const { data, error, reload } = useAsync(() => cart.load(userId), [cart, userId]);
+  if (error)
+    return (
+      <Notice tone="error">
+        <strong>Could not load your cart.</strong> {cartLoadError(error)}{' '}
+        <Button size="sm" onClick={reload}>
+          Try again
+        </Button>
+      </Notice>
+    );
+  if (!data) return <Loading />;
+  if (data.stores.length === 0) return <Redirect to="/cart" />;
+  return <Checkout userId={userId} cart={data} />;
+}
+
+function Checkout({ userId, cart }: { userId: string; cart: Cart }) {
+  const { orders, profile } = useServices();
+  const isMounted = useMounted();
   // BR-USR-15: the profile fills in what the shopper has not touched, whenever it arrives. Without it the fields are empty.
   const saved = useAsync(() => profile.get(userId), [profile, userId]).data;
   const [typedRecipient, setRecipient] = useState<string>();
@@ -33,19 +49,19 @@ function Checkout({ userId }: { userId: string }) {
   const [note, setNote] = useState('');
   const [payment, setPayment] = useState<PaymentMethod>('COD');
   const place = useAction(orders.checkout);
+  // Kept over later tries: a refusal says nothing about the one before it.
+  const [unclear, setUnclear] = useState(false);
+  useEffect(() => {
+    if (place.error && isUnclear(place.error)) setUnclear(true);
+  }, [place.error]);
   const wrongPhone = phone.trim() ? phoneProblem(phone) : undefined;
-  // After a successful placement the cart is empty: go to the orders page, not back to the cart.
-  const placedRef = useRef(false);
-
-  if (lines.length === 0 && !place.pending && !placedRef.current) return <Redirect to="/cart" />;
+  const orderCount = cart.stores.length;
+  const changed = place.error?.code === 'CART_CHANGED';
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const placed = await place.run({ customerId: userId, lines, delivery: { recipient: recipient.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined }, payment });
-    if (placed) {
-      placedRef.current = true;
-      navigate(`/orders?placed=${placed.length}`, { replace: true });
-    }
+    const placed = await place.run({ customerId: userId, cart, delivery: { recipient: recipient.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined }, payment });
+    if (placed && isMounted()) navigate(`/orders?placed=${placed.length}`, { replace: true });
   };
 
   return (
@@ -55,7 +71,7 @@ function Checkout({ userId }: { userId: string }) {
       </div>
       <MockNotice>
         Demo checkout: orders are simulated in this browser. No stock is reserved, the shops are not notified, nothing is charged and the
-        delivery fee is not quoted yet. With order-service, a multi-shop checkout is all-or-nothing.
+        delivery fee is not quoted yet. Your cart is emptied when you place it.
       </MockNotice>
       <div style={{ height: 16 }} />
       <form className="grid grid-checkout" onSubmit={onSubmit}>
@@ -92,31 +108,39 @@ function Checkout({ userId }: { userId: string }) {
         </div>
 
         <div className="sf-summary">
-          <Card title={`${groups.length} ${groups.length === 1 ? 'order' : 'orders'}`}>
+          <Card title={plural(orderCount, 'order')}>
             <div className="stack">
-              {groups.map((g) => (
-                <div key={g.storeId} className="row between">
+              {cart.stores.map((s) => (
+                <div key={s.storeId} className="row between">
                   <span>
-                    {g.storeName} <span className="small muted">· {g.itemCount} items</span>
+                    {s.storeName} <span className="small muted">· {plural(storeItemCount(s), 'item')}</span>
                   </span>
-                  <span>{formatMoney(g.subtotal)}</span>
+                  <span>{formatMoney(s.subtotal, s.currency)}</span>
                 </div>
               ))}
               <div className="row between">
                 <span className="muted">Delivery</span>
                 <span className="small muted">Quoted by the delivery partner (not yet)</span>
               </div>
-              <span className="small muted">Indicative total: with order-service, each shop reprices the order.</span>
+              <span className="small muted">Indicative total: each shop's current price applies.</span>
               <div className="row between" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
                 <strong>Total</strong>
                 <span className="price" style={{ fontSize: 20 }}>
-                  {formatMoney(subtotal(lines))}
+                  {formatMoney(cart.total, cart.currency)}
                 </span>
               </div>
-              <ErrorBox error={place.error} />
-              {blocking && <span className="sf-issue">Some items need attention — go back to the cart.</span>}
-              <Button type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={blocking || checking || !!wrongPhone}>
-                Place {groups.length > 1 ? `${groups.length} orders` : 'order'}
+              {place.error && (
+                <Notice tone="error">
+                  {placeError(place.error, unclear)} {changed && <Link to="/cart">Open the cart</Link>}
+                </Notice>
+              )}
+              {cart.checkoutBlocked && (
+                <span className="sf-issue">
+                  Some items need attention. <Link to="/cart">Open the cart</Link>
+                </span>
+              )}
+              <Button type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={cart.checkoutBlocked || changed || !!wrongPhone}>
+                Place {orderCount > 1 ? `${orderCount} orders` : 'order'}
               </Button>
             </div>
           </Card>

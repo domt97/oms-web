@@ -29,7 +29,7 @@ function Orders() {
       </div>
       <div className="stack">
         {placed > 0 && <Notice tone="ok">Done — {placed > 1 ? `${placed} orders were placed, one per shop.` : 'your order was placed.'} (demo)</Notice>}
-        <MockNotice>Demo orders, stored in this browser. They will come from order-service once it exists.</MockNotice>
+        <MockNotice>Demo orders, stored in this browser. No shop has received them.</MockNotice>
         {list.length === 0 ? (
           <Empty>
             <div className="stack" style={{ alignItems: 'center' }}>
@@ -52,7 +52,7 @@ function Orders() {
                 <Badge tone="mock">Placed (demo)</Badge>
               </header>
               {o.lines.map((l) => (
-                <div key={l.skuId} className="row between card-body" style={{ borderBottom: '1px solid var(--border)' }}>
+                <div key={`${l.productId}/${l.sku}`} className="row between card-body" style={{ borderBottom: '1px solid var(--border)' }}>
                   <span>
                     {l.quantity} × {l.productName}
                     {l.skuName && <span className="muted"> ({l.skuName})</span>}
@@ -65,7 +65,7 @@ function Orders() {
                   {formatDateTime(o.createdAt)} · {o.payment === 'COD' ? 'Cash on delivery' : 'Online'}
                 </span>
                 <span>
-                  Total <span className="price">{formatMoney(o.total)}</span>
+                  Total <span className="price">{formatMoney(o.total, o.currency)}</span>
                 </span>
               </div>
             </section>

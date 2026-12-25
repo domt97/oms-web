@@ -1,7 +1,6 @@
-import type { CartLine, LineCheck } from '../../domain/cart';
-import { isOnSale, matchesQuery, sellableSkus, type Page, type Product, type ProductSummary } from '../../domain/catalog';
+import { isOnSale, matchesQuery, type Page, type ProductSummary } from '../../domain/catalog';
 import { toAppError } from '../../domain/errors';
-import { availableFor, stockBySku, type Inventory } from '../../domain/inventory';
+import { stockBySku } from '../../domain/inventory';
 import { takesOrders, type ShopRef, type Store } from '../../domain/store';
 import type { CatalogPort, CatalogResult, ProductCard, ProductPort, Shop, ShopDirectoryPort, ShopperStockPort, StorePort } from '../../ports';
 
@@ -14,7 +13,7 @@ import type { CatalogPort, CatalogResult, ProductCard, ProductPort, Shop, ShopDi
  *  - search reads the first `pagesPerShop` pages of each shop and filters on the client
  *    (the backend search has no keyword or status filter) — so search only covers what was loaded;
  *  - one failing shop never fails the page: results carry `shopsFailed`;
- *  - list pages never call inventory-service; stock is read on the product page and in the cart only;
+ *  - list pages never call inventory-service; stock is read on the product page only;
  *  - only ACTIVE stores and ACTIVE products are shown (decision 2026-10-27).
  */
 export interface AggregationLimits {
@@ -119,48 +118,5 @@ export function createAggregatingCatalog(
     getProduct: (merchantId, storeId, productId) => deps.products.get(merchantId, storeId, productId),
     // Maps only availableQuantity: on-hand and reserved counts never leave the adapter.
     stock: async (productId) => stockBySku(await deps.stock.byProduct(productId)),
-    async checkCart(lines: CartLine[]) {
-      const productKeys = [...new Map(lines.map((l) => [l.productId, l])).values()];
-      const storeKeys = [...new Map(lines.map((l) => [l.storeId, l])).values()];
-      // One pool for all calls so at most `concurrency` requests are in flight.
-      type Task = { kind: 'product' | 'stock' | 'store'; line: CartLine };
-      const tasks: Task[] = [
-        ...productKeys.map((line) => ({ kind: 'product' as const, line })),
-        ...productKeys.map((line) => ({ kind: 'stock' as const, line })),
-        ...storeKeys.map((line) => ({ kind: 'store' as const, line })),
-      ];
-      const settled = await mapLimited<Task, unknown>(tasks, L.concurrency, (t) =>
-        t.kind === 'product'
-          ? deps.products.get(t.line.merchantId, t.line.storeId, t.line.productId)
-          : t.kind === 'stock'
-            ? deps.stock.byProduct(t.line.productId)
-            : getStore(t.line.merchantId, t.line.storeId),
-      );
-      const n = productKeys.length;
-      const products = settled.slice(0, n) as PromiseSettledResult<Product>[];
-      const stocks = settled.slice(n, 2 * n) as PromiseSettledResult<Inventory[]>[];
-      const stores = settled.slice(2 * n) as PromiseSettledResult<Store>[];
-      // A 404 product is a fact (no longer available), not a failed call.
-      const failedCalls = settled.filter((r) => r.status === 'rejected' && !toAppError(r.reason).isNotFound).length;
-      const checks: Record<string, LineCheck> = {};
-      for (const line of lines) {
-        const pi = productKeys.findIndex((k) => k.productId === line.productId);
-        const si = storeKeys.findIndex((k) => k.storeId === line.storeId);
-        const product = products[pi];
-        const stock = stocks[pi];
-        const store = stores[si];
-        // Unknown (failed call) is not a reason to block: only a confirmed problem is flagged.
-        const productKnown = product.status === 'fulfilled';
-        const productMissing = product.status === 'rejected' && toAppError(product.reason).isNotFound;
-        const sku = productKnown ? sellableSkus(product.value).find((k) => k.id === line.skuId) : undefined;
-        checks[line.skuId] = {
-          onSale: productMissing ? false : productKnown ? isOnSale(product.value) && !!sku : true,
-          storeTakesOrders: store.status === 'fulfilled' ? takesOrders(store.value) : true,
-          available: stock.status === 'fulfilled' ? availableFor(stockBySku(stock.value), line.sku) : undefined,
-          price: sku?.price,
-        };
-      }
-      return { checks, failedCalls };
-    },
   };
 }
