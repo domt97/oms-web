@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AppError } from './errors';
-import { countdown, decideOrder, decisionText, rejectReasonLabel, failureTitle, resolveNote, secondsLeft, STAFF_REJECT_REASONS, storeOrdersError, withNote, type DecisionNote, type StoreOrder } from './storeOrder';
+import { countdown, decideOrder, decisionText, rejectReasonLabel, failureTitle, needsAttention, resolveNote, secondsLeft, STAFF_REJECT_REASONS, statusBadge, storeOrdersError, withNote, type DecisionNote, type StoreOrder } from './storeOrder';
 
 const placed: StoreOrder = { id: 'o1', orderNumber: 'Q1-261223-001', status: 'PLACED', currency: 'VND', itemsTotal: 1, lines: [] };
 const accepted: StoreOrder = { ...placed, status: 'ACCEPTED' };
@@ -97,8 +97,55 @@ describe('notes about decisions', () => {
     assert.match(failureTitle(failed(noAnswer)), /not clear/);
     assert.match(failureTitle(failed(busy)), /Could not accept/);
   });
-  it('a later state of an accepted order is not called rejected', () => {
-    assert.doesNotMatch(decisionText({ order: { ...placed, status: 'PREPARING' }, asAsked: false }), /is .*rejected/);
+  it('an order that has moved on since it was accepted still counts as accepted', async () => {
+    for (const status of ['PREPARING', 'READY', 'DELIVERING', 'DELIVERED', 'COMPLETED', 'DELIVERY_FAILED'] as const) {
+      const now = { ...placed, status };
+      assert.equal((await resolveNote(failed(noAnswer), async () => now))?.result?.asAsked, true, status);
+      assert.equal((await decideOrder({ action: 'reject', reason: 'OTHER' }, fail(refused('ORDER_ACCEPTED')), async () => now)).asAsked, false, status);
+    }
+    const preparing = { ...placed, status: 'PREPARING' } as const;
+    assert.equal(decisionText({ order: preparing, asAsked: true }), 'Order Q1-261223-001 is accepted. It is now: Preparing.');
+    assert.equal(decisionText({ order: preparing, asAsked: false }), 'Order Q1-261223-001 is already accepted. It is now: Preparing.');
+  });
+  it('only what was asked for, with nothing wrong since, is good news', () => {
+    const attention = (status: StoreOrder['status'], asAsked: boolean) => needsAttention({ order: { ...placed, status }, asAsked });
+    assert.deepEqual([attention('ACCEPTED', true), attention('PREPARING', true), attention('REJECTED', true)], [false, false, false]);
+    assert.deepEqual([attention('DELIVERY_FAILED', true), attention('ACCEPTED', false)], [true, true]);
+  });
+  it('a cancelled order, or a status this build does not know, is neither accepted nor rejected', async () => {
+    for (const status of ['CANCELLED', 'NEW_STATUS'] as Array<StoreOrder['status']>) {
+      const r = await resolveNote(failed(noAnswer), async () => ({ ...placed, status }));
+      assert.equal(r?.result?.asAsked, false);
+      assert.doesNotMatch(decisionText(r!.result!), /is .*(accepted|rejected)\./);
+    }
+  });
+});
+
+describe('the status shown on an order', () => {
+  it('only a rejected order is called rejected, with its reason when there is one', () => {
+    assert.deepEqual(statusBadge(rejected('ACCEPT_TIMEOUT')), { label: 'Not answered in time', tone: 'danger' });
+    assert.equal(statusBadge(rejected(undefined)).label, 'Rejected');
+  });
+  it('each status has its own text and colour', () => {
+    const shown: Array<[StoreOrder['status'], string, string | undefined]> = [
+      ['PLACED', 'Waiting', 'warn'],
+      ['ACCEPTED', 'Accepted', 'ok'],
+      ['PREPARING', 'Preparing', 'ok'],
+      ['READY', 'Ready', 'ok'],
+      ['DELIVERING', 'On the way', 'ok'],
+      ['DELIVERED', 'Delivered', 'ok'],
+      ['COMPLETED', 'Completed', 'ok'],
+      ['DELIVERY_FAILED', 'Delivery failed', 'danger'],
+      ['CANCELLED', 'Cancelled', undefined],
+      ['REJECTED', 'Rejected', 'danger'],
+    ];
+    for (const [status, label, tone] of shown) {
+      const badge = statusBadge({ ...placed, status });
+      assert.deepEqual([badge.label, badge.tone], [label, tone], status);
+    }
+  });
+  it('an unknown status is shown as its raw code', () => {
+    for (const status of ['NEW_STATUS', 'toString'] as unknown as Array<StoreOrder['status']>) assert.deepEqual(statusBadge({ ...placed, status }), { label: status });
   });
 });
 

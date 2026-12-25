@@ -247,6 +247,8 @@ storefront's `RequireSignIn` (convenience only: the server authorises).
 - **Accept and reject** are never repeated by themselves, except as in §6.1; pressing again is safe. After a 409 or without an
   answer the page reads the order and says what it is now. A failure is kept by the page, on every tab, until it is hidden; when its
   order leaves the waiting list the page reads the order until it knows how it ended. "Accept" stays available at 0:00: the server decides.
+- **The status** comes from one table (`statusBadge`): only `REJECTED` is shown as rejected, and a status this build does not know as its raw code. An order that has
+  moved on after "accepted" (`PREPARING` and later) still counts as accepted when the page finds out what became of a decision; a cancelled one is reported as cancelled.
 - After an out-of-stock reject the page links to the stock page (STAFF: ask a manager, BR-USR-06): the reject puts the goods back in stock (BR-ORD-09).
 - The page does not load the store itself, so orders stay workable while stores-service is down.
 
@@ -375,7 +377,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 | Session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
 | Shoppers | what each session state allows, where a sign-in leads, activity (at most every 5 minutes, one at a time, none by itself), phone and name rules, outcomes of a failed save, another user's profile never given, `X-Expected-User` also on a CSRF repeat | `npm test` |
 | Cart | texts of all flags and of an unknown one, no number above 5, which count is newer (overlapping calls too), when the page loads again, when an add keeps its key, late answers, another user's cart never given; quantity sender with a fake clock; demo checkout: order of the steps, lost answer, user changes meanwhile, no contact data in storage, old carts removed | `npm test` |
-| Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
+| Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list, later and unknown statuses; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Stock changes | when a key is kept or renewed (every state and answer, repeats refused for each reason, late answers), one call per inventory, what is asked before leaving; paths, header, body, cursor; the key on a CSRF repeat | `npm test` |
 | Look | contrast of every text colour on its backgrounds, light and dark; same names in both sets; no unknown variable and no colour in a component; fonts from the app itself (`shared/ui/styles.test.ts`) | `npm test` |

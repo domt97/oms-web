@@ -15,11 +15,13 @@ export interface StoreOrderLine {
   lineTotal: number;
 }
 
+/** BR-ORD-06, as far as a store sees it. The server may send one this build does not know. */
+export type StoreOrderStatus = StoreOrderList | 'CANCELLED' | 'PREPARING' | 'READY' | 'DELIVERING' | 'DELIVERED' | 'COMPLETED' | 'DELIVERY_FAILED';
+
 export interface StoreOrder {
   id: string;
   orderNumber: string;
-  /** Later states of an accepted order (BR-ORD-06) will come with delivery. */
-  status: StoreOrderList | 'CANCELLED' | 'PREPARING' | 'READY' | 'DELIVERING' | 'DELIVERED' | 'COMPLETED' | 'DELIVERY_FAILED';
+  status: StoreOrderStatus;
   placedAt?: string;
   /** Accept before this; missing on an auto-accepted order. */
   acceptDueAt?: string;
@@ -47,6 +49,34 @@ export function rejectReasonLabel(reason: string): string {
   return Object.hasOwn(REASON_LABEL, reason) ? REASON_LABEL[reason as StoreOrderRejectReason] : reason;
 }
 
+/** Without a tone the badge is grey. */
+export interface StatusBadge {
+  label: string;
+  tone?: 'ok' | 'warn' | 'danger';
+}
+
+const STATUS: Record<StoreOrderStatus, StatusBadge> = {
+  PLACED: { label: 'Waiting', tone: 'warn' },
+  ACCEPTED: { label: 'Accepted', tone: 'ok' },
+  PREPARING: { label: 'Preparing', tone: 'ok' },
+  READY: { label: 'Ready', tone: 'ok' },
+  DELIVERING: { label: 'On the way', tone: 'ok' },
+  DELIVERED: { label: 'Delivered', tone: 'ok' },
+  COMPLETED: { label: 'Completed', tone: 'ok' },
+  DELIVERY_FAILED: { label: 'Delivery failed', tone: 'danger' },
+  CANCELLED: { label: 'Cancelled' },
+  REJECTED: { label: 'Rejected', tone: 'danger' },
+};
+
+/** A rejected order shows why. A status this build does not know is shown as its raw code, never as rejected. */
+export function statusBadge({ status, rejectReason }: Pick<StoreOrder, 'status' | 'rejectReason'>): StatusBadge {
+  if (status === 'REJECTED' && rejectReason) return { label: rejectReasonLabel(rejectReason), tone: 'danger' };
+  return Object.hasOwn(STATUS, status) ? STATUS[status] : { label: status };
+}
+
+/** Accepted by the store, however far the order has come since. A cancelled order is reported as cancelled, accepted before or not. */
+const ACCEPTED_SINCE: ReadonlySet<StoreOrderStatus> = new Set(['ACCEPTED', 'PREPARING', 'READY', 'DELIVERING', 'DELIVERED', 'COMPLETED', 'DELIVERY_FAILED']);
+
 /**
  * Whole seconds left to accept, by the server's clock: its time in the answer plus how long ago the call was sent. The
  * browser's own time of day is never used, it may be wrong. Undefined without a readable deadline.
@@ -69,7 +99,7 @@ export interface DecisionResult {
 }
 
 function asAsked(decision: Decision, order: StoreOrder): boolean {
-  return decision.action === 'accept' ? order.status === 'ACCEPTED' : order.status === 'REJECTED' && order.rejectReason === decision.reason;
+  return decision.action === 'accept' ? ACCEPTED_SINCE.has(order.status) : order.status === 'REJECTED' && order.rejectReason === decision.reason;
 }
 
 /**
@@ -96,9 +126,14 @@ function stillOpen(e: AppError): string {
   return 'This order can no longer be accepted or rejected.';
 }
 
+/** Something is wrong with the order, or it is not what was asked for. */
+export function needsAttention({ order, asAsked: ours }: DecisionResult): boolean {
+  return !ours || order.status === 'DELIVERY_FAILED';
+}
+
 export function decisionText({ order, asAsked: ours }: DecisionResult): string {
   const already = ours ? '' : 'already ';
-  if (order.status === 'ACCEPTED') return `Order ${order.orderNumber} is ${already}accepted.`;
+  if (ACCEPTED_SINCE.has(order.status)) return `Order ${order.orderNumber} is ${already}accepted${order.status === 'ACCEPTED' ? '' : `. It is now: ${statusBadge(order).label}`}.`;
   if (order.status === 'CANCELLED') return `Order ${order.orderNumber} was cancelled.`;
   if (order.status !== 'REJECTED') return `Order ${order.orderNumber} can no longer be accepted or rejected (status ${order.status}).`;
   if (order.rejectReason === 'ACCEPT_TIMEOUT') return `Order ${order.orderNumber} was rejected automatically: nobody answered in time.`;
