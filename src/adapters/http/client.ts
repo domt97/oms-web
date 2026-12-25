@@ -61,12 +61,15 @@ export interface RequestOptions {
   busyWithoutCode?: boolean;
   /** Sent as `Idempotency-Key`, on every repeat too: the server counts the write once. */
   idempotencyKey?: string;
+  /** Sent as `X-Expected-User`, on every repeat too: the server refuses the write when someone else is signed in. */
+  expectedUser?: string;
 }
 
 export interface HttpClient {
   get<T>(path: string, query?: Query): Promise<T>;
   post<T>(path: string, body?: unknown, query?: Query, options?: RequestOptions): Promise<T>;
-  put<T>(path: string, body?: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>;
+  delete<T>(path: string, options?: RequestOptions): Promise<T>;
 }
 
 /** The CSRF token the gateway expects back on every write; it changes at sign-in and sign-out, so it is never kept. */
@@ -162,6 +165,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
           'X-Request-Id': id,
           ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
           ...(callOptions?.idempotencyKey ? { 'Idempotency-Key': callOptions.idempotencyKey } : {}),
+          ...(callOptions?.expectedUser ? { 'X-Expected-User': callOptions.expectedUser } : {}),
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -253,6 +257,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
   return {
     get: (path, query) => request('GET', path, undefined, query),
     post: (path, body, query, callOptions) => request('POST', path, body, query, callOptions),
-    put: (path, body) => request('PUT', path, body),
+    put: (path, body, callOptions) => request('PUT', path, body, undefined, callOptions),
+    delete: (path, callOptions) => request('DELETE', path, undefined, undefined, callOptions),
   };
 }

@@ -61,6 +61,18 @@ export function createPersistentStore<T>(name: string, initial: T, isValid: (v: 
   };
 }
 
+/** Removes every stored value whose name (without the prefix) matches. */
+export function removeStored(matches: (name: string) => boolean): void {
+  try {
+    const storage = globalThis.localStorage;
+    if (!storage) return;
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+    for (const key of keys) if (key?.startsWith(KEY_PREFIX) && matches(key.slice(KEY_PREFIX.length))) storage.removeItem(key);
+  } catch {
+    /* no storage: nothing is kept there */
+  }
+}
+
 /** Reads and removes a value of an older version, for a migration. */
 export function takeStored(name: string): unknown {
   try {

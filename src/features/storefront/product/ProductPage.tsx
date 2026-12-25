@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import { shopperGate } from '../../../domain/auth';
 import { clampQuantity } from '../../../domain/cart';
 import { sellableSkus, sortedImages } from '../../../domain/catalog';
 import { availableFor, cannotBuy, stockLevel } from '../../../domain/inventory';
 import { formatMoney } from '../../../domain/money';
 import { isUuid } from '../../../domain/ids';
 import { isOpenNow, takesOrders } from '../../../domain/store';
-import { useAsync, useObservable } from '../../../shared/lib/async';
+import { useAsync, useMounted, useObservable } from '../../../shared/lib/async';
 import { Link, navigate, useLocation } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { CartIcon } from '../../../shared/ui/icons';
 import { Button, ButtonLink, Empty, ErrorBox, Img, Loading, Notice, Toast } from '../../../shared/ui/ui';
+import { loginPath } from '../account/afterSignIn';
 import { shopPath, ShopAvatar, StockText } from '../components';
 
 interface Props {
@@ -19,8 +21,9 @@ interface Props {
 }
 
 export function ProductPage({ merchantId, storeId, productId }: Props) {
-  const { catalog, cart, session } = useServices();
-  const customer = useObservable(session);
+  const { catalog, cart, auth } = useServices();
+  const session = useObservable(auth);
+  const isMounted = useMounted();
   const { path } = useLocation();
   const product = useAsync(() => catalog.getProduct(merchantId, storeId, productId), [catalog, merchantId, storeId, productId]);
   const shop = useAsync(() => catalog.getShop(merchantId, storeId), [catalog, merchantId, storeId]);
@@ -29,6 +32,8 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
   const [qty, setQty] = useState(1);
   const [image, setImage] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [asking, setAsking] = useState<'cart' | 'buy'>();
+  const [nobodyKnows, setNobodyKnows] = useState(false);
 
   const missing = !isUuid(productId) || !isUuid(merchantId) || !isUuid(storeId) || product.error?.isNotFound || product.error?.status === 400;
   if (missing || (product.data && product.data.status !== 'ACTIVE'))
@@ -57,10 +62,23 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
   // The shop must be loaded and taking orders (BR-STO-02); otherwise the buttons stay disabled with a reason.
   const canOrder = p.status === 'ACTIVE' && !!sku && !soldOut && !!store && takesOrders(store);
 
-  const add = (thenGoToCart: boolean) => {
-    if (!customer) {
+  const add = async (thenGoToCart: boolean) => {
+    setNobodyKnows(false);
+    let gate = shopperGate(auth.get());
+    if (gate === 'wait' || gate === 'retry') {
+      setAsking(thenGoToCart ? 'buy' : 'cart');
+      await auth.refresh();
+      if (!isMounted()) return; // the shopper went on: nothing is added behind their back
+      setAsking(undefined);
+      gate = shopperGate(auth.get());
+    }
+    if (gate === 'signIn') {
       // BR-USR-02: an account is required to build a cart.
-      navigate(`/login?next=${encodeURIComponent(path)}&reason=cart`);
+      navigate(loginPath(path, 'cart'));
+      return;
+    }
+    if (gate !== 'go') {
+      setNobodyKnows(true);
       return;
     }
     if (!sku || !store) return;
@@ -163,14 +181,15 @@ export function ProductPage({ merchantId, storeId, productId }: Props) {
           )}
 
           <div className="row">
-            <Button className="btn-lg" onClick={() => add(false)} disabled={!canOrder}>
+            <Button className="btn-lg" onClick={() => void add(false)} loading={asking === 'cart'} disabled={!canOrder || !!asking}>
               <CartIcon size={18} /> Add to cart
             </Button>
-            <Button className="btn-lg" variant="primary" onClick={() => add(true)} disabled={!canOrder}>
+            <Button className="btn-lg" variant="primary" onClick={() => void add(true)} loading={asking === 'buy'} disabled={!canOrder || !!asking}>
               Buy now
             </Button>
           </div>
-          {!customer && <span className="small muted">You will be asked to sign in first.</span>}
+          {nobodyKnows && <Notice tone="error">Cannot check whether you are signed in. Nothing was added. Try again.</Notice>}
+          {session.status === 'signedOut' && <span className="small muted">You will be asked to sign in first.</span>}
         </div>
       </section>
 

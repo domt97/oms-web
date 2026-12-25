@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { StaffUser } from '../../domain/auth';
+import type { SessionUser } from '../../domain/auth';
 import type { MemberStore, Membership } from '../../domain/membership';
 import { useKeyset, useObservable, type PagedState } from '../../shared/lib/async';
 import { useServices } from '../../shared/lib/services';
@@ -9,7 +9,7 @@ import { createStockChanges, leaveQuestion, type StockChanges } from './products
 // whole Seller Centre.
 
 interface SellerData {
-  user: StaffUser;
+  user: SessionUser;
   memberships: PagedState<Membership>;
   merchantId: string | undefined;
   stores: PagedState<MemberStore>;
@@ -18,7 +18,7 @@ interface SellerData {
 
 const SellerContext = createContext<SellerData | null>(null);
 
-export function SellerDataProvider({ user, merchantId, children }: { user: StaffUser; merchantId: string | undefined; children: ReactNode }) {
+export function SellerDataProvider({ user, merchantId, children }: { user: SessionUser; merchantId: string | undefined; children: ReactNode }) {
   const { memberships, inventory } = useServices();
   const [stockChanges] = useState(() => createStockChanges(inventory));
   useAskBeforeUnload(stockChanges);
@@ -40,7 +40,7 @@ function useSellerData(): SellerData {
   return d;
 }
 
-export const useStaffUser = (): StaffUser => useSellerData().user;
+export const useStaffUser = (): SessionUser => useSellerData().user;
 export const useMemberships = (): PagedState<Membership> => useSellerData().memberships;
 
 export const useStockChanges = (): StockChanges => useSellerData().stockChanges;

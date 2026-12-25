@@ -1,4 +1,4 @@
-// Form hints for staff accounts. The server decides (BR-USR-08, BR-USR-09); common and recently used passwords are only
+// Form hints for accounts, of staff and customers alike. The server decides (BR-USR-08, BR-USR-09); common and recently used passwords are only
 // known there.
 
 export const HANDLE_MIN = 3;
@@ -8,9 +8,11 @@ export const PASSWORD_MAX = 128;
 
 const HANDLE_RE = /^[a-z0-9._-]+$/;
 
+/** For a new handle only: an older one may have no letter and must still sign in (BR-USR-08). */
 export function handleProblem(handle: string): string | undefined {
   if (handle.length < HANDLE_MIN || handle.length > HANDLE_MAX) return `Use ${HANDLE_MIN} to ${HANDLE_MAX} characters.`;
   if (!HANDLE_RE.test(handle)) return 'Use only a–z, 0–9, dot, underscore and hyphen (no capitals or spaces).';
+  if (!/[a-z]/.test(handle)) return 'Use at least one letter.';
   return undefined;
 }
 

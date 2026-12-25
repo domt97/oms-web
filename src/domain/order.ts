@@ -11,6 +11,7 @@ export interface DeliveryDetails {
   note?: string;
 }
 
+/** A demo order, kept in this browser: without who receives it and where. */
 export interface Order {
   id: string;
   checkoutId: string;
@@ -20,7 +21,6 @@ export interface Order {
   storeName: string;
   lines: CartLine[];
   total: number;
-  delivery: DeliveryDetails;
   payment: PaymentMethod;
   status: OrderStatus;
   createdAt: string;
@@ -44,16 +44,8 @@ export function splitIntoOrders(req: CheckoutRequest, ids: { checkoutId: string;
     storeName: g.storeName,
     lines: g.lines,
     total: g.subtotal,
-    delivery: req.delivery,
     payment: req.payment,
     status: 'PLACED',
     createdAt: ids.now,
   }));
-}
-
-const PHONE_RE = /^(\+?84|0)\d{9,10}$/;
-
-/** Light format check for a Vietnamese phone number (display validation only). */
-export function isValidPhone(phone: string): boolean {
-  return PHONE_RE.test(phone.replace(/[\s.-]/g, ''));
 }

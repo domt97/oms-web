@@ -1,67 +1,60 @@
 import { addLine, setLineQuantity, type CartLine } from '../../domain/cart';
-import type { Customer } from '../../domain/customer';
+import { shopperOf, type AuthState } from '../../domain/auth';
 import { AppError } from '../../domain/errors';
-import { isValidPhone, splitIntoOrders, type Order } from '../../domain/order';
-import type { CartPort, OrderPort, SellerWorkspacePort, SessionPort, WorkspaceState } from '../../ports';
-import { createPersistentStore, isArray, isObject, newId, takeStored, type PersistentStore } from './storage';
+import { phoneProblem } from '../../domain/customer';
+import { splitIntoOrders, type Order } from '../../domain/order';
+import type { CartPort, Observable, OrderPort, SellerWorkspacePort, WorkspaceState } from '../../ports';
+import { createPersistentStore, isArray, isObject, newId, removeStored, takeStored, type PersistentStore } from './storage';
 
-// TEMPORARY adapters until identity, cart-service and order-service exist (docs/architecture.md §1).
+// TEMPORARY adapters until cart-service and the shopper's side of order-service exist (docs/architecture.md §4).
 
-/** MOCK sign-in: name + phone, no password, no server. */
-export function createLocalSession(): SessionPort {
-  const store = createPersistentStore<Customer | null>('session', null, (v): v is Customer | null => v === null || isObject<Customer>(v));
-  return {
-    get: store.get,
-    subscribe: store.subscribe,
-    async signIn(name, phone) {
-      if (!name.trim()) throw new AppError(400, 'Enter your name.');
-      if (!isValidPhone(phone)) throw new AppError(400, 'Enter a valid Vietnamese phone number.');
-      const normalised = phone.replace(/[\s.-]/g, '');
-      // The same phone signs into the same mock account (stable id), so its cart and orders come back.
-      const id = `mock-${normalised}`;
-      const customer: Customer = { id, name: name.trim(), phone: normalised };
-      store.set(customer);
-      return customer;
-    },
-    signOut: () => store.set(null),
-  };
+/** The session, as far as these adapters need it. */
+type Session = Observable<AuthState>;
+
+/**
+ * Until customers had real accounts a mock one was kept here: name and phone, and by phone number a cart and orders with
+ * the address. All of it goes.
+ */
+export function forgetMockShoppers(): void {
+  removeStored((name) => name === 'session' || name.startsWith('cart:mock-') || name.startsWith('orders:mock-'));
 }
 
 /**
- * Per-customer store that follows the session: BR-CRT-01 (one cart per logged-in customer), so switching
- * the mock user never shows another user's cart. Signed out = empty and read-only.
+ * Per-customer store that follows the session: BR-CRT-01 (one cart per logged-in customer), so another user never sees
+ * this one's cart. Signed out = empty; writable only while signed in.
  */
-function perCustomer<T>(session: SessionPort, name: string, initial: T, isValid: (v: unknown) => v is T) {
+function perCustomer<T>(session: Session, name: string, initial: T, isValid: (v: unknown) => v is T) {
   const stores = new Map<string, PersistentStore<T>>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
-  const current = (): PersistentStore<T> | undefined => {
-    const c = session.get();
-    if (!c) return undefined;
-    let s = stores.get(c.id);
+  const storeOf = (userId: string): PersistentStore<T> => {
+    let s = stores.get(userId);
     if (!s) {
-      s = createPersistentStore<T>(`${name}:${c.id}`, initial, isValid);
+      s = createPersistentStore<T>(`${name}:${userId}`, initial, isValid);
       s.subscribe(notify);
-      stores.set(c.id, s);
+      stores.set(userId, s);
     }
     return s;
   };
   session.subscribe(notify);
   return {
-    get: (): T => current()?.get() ?? initial,
+    get: (): T => {
+      const shopper = shopperOf(session.get());
+      return shopper ? storeOf(shopper.userId).get() : initial;
+    },
     subscribe(l: () => void) {
       listeners.add(l);
       return () => listeners.delete(l);
     },
     update(fn: (t: T) => T) {
-      const s = current();
-      if (!s) throw new AppError(401, 'Sign in to use the cart.');
-      s.update(fn);
+      const shopper = shopperOf(session.get());
+      if (!shopper?.mayWrite) throw new AppError(401, 'Sign in to use the cart.');
+      storeOf(shopper.userId).update(fn);
     },
   };
 }
 
-export function createLocalCart(session: SessionPort): CartPort {
+export function createLocalCart(session: Session): CartPort {
   const empty: CartLine[] = [];
   const store = perCustomer<CartLine[]>(session, 'cart', empty, isArray);
   return {
@@ -76,9 +69,10 @@ export function createLocalCart(session: SessionPort): CartPort {
 
 /**
  * MOCK order placement: splits per store (BR-ORD-01) and keeps orders in the browser.
+ * Who receives them and where is not kept.
  * It does NOT validate or reserve stock, is not all-or-nothing (BR-ORD-14) and has no delivery fee (BR-PRC-03).
  */
-export function createLocalOrders(session: SessionPort, cart: CartPort): OrderPort {
+export function createLocalOrders(session: Session, cart: CartPort): OrderPort {
   const empty: Order[] = [];
   const store = perCustomer<Order[]>(session, 'orders', empty, isArray);
   let inFlight = false;
@@ -86,10 +80,11 @@ export function createLocalOrders(session: SessionPort, cart: CartPort): OrderPo
     get: store.get,
     subscribe: store.subscribe,
     async checkout(req) {
-      const customer = session.get();
-      if (!customer || customer.id !== req.customerId) throw new AppError(401, 'Sign in to place an order.');
+      const shopper = shopperOf(session.get());
+      if (!shopper?.mayWrite || shopper.userId !== req.customerId) throw new AppError(401, 'Sign in to place an order.');
       if (req.lines.length === 0) throw new AppError(400, 'Your cart is empty.');
-      if (!isValidPhone(req.delivery.phone)) throw new AppError(400, 'Enter a valid Vietnamese phone number.');
+      const wrongPhone = phoneProblem(req.delivery.phone);
+      if (wrongPhone) throw new AppError(400, wrongPhone);
       if (inFlight) throw new AppError(409, 'Your order is already being placed.');
       inFlight = true;
       try {

@@ -3,7 +3,7 @@
 
 import type { CartLine, LineCheck } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
-import type { Customer } from '../domain/customer';
+import type { Profile, ProfileDetails } from '../domain/customer';
 import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
 import type { StockChange } from '../domain/stockAdjustment';
 import type { AuthState, PasswordChange } from '../domain/auth';
@@ -88,20 +88,27 @@ export interface OrderPort extends Observable<Order[]> {
   checkout(req: CheckoutRequest): Promise<Order[]>;
 }
 
-export interface SessionPort extends Observable<Customer | null> {
-  signIn(name: string, phone: string): Promise<Customer>;
-  signOut(): void;
+/**
+ * The signed-in customer's own profile. `userId` is the user the page was loaded for: when someone else is signed in by
+ * now, every call rejects with SIGNED_IN_USER_CHANGED and gives or changes nothing.
+ */
+export interface ProfilePort {
+  /** Undefined when there is none yet. */
+  get(userId: string): Promise<Profile | undefined>;
+  /** `revision` of the profile that was loaded; none = there was none. The same details again change nothing. */
+  save(userId: string, details: ProfileDetails, revision?: string): Promise<Profile>;
+  remove(userId: string): Promise<void>;
 }
 
-// ---------------- seller centre ----------------
+// ---------------- both apps ----------------
 
 /**
- * The staff session (ADR 0009 in oms-workspace). In memory only. Rejects with an AppError; `domain/auth.ts`
+ * The session of shoppers and staff (ADR 0009, 0010 in oms-workspace). In memory only. Rejects with an AppError; `domain/auth.ts`
  * `accountError` turns it into text for the form.
  */
 export interface AuthPort extends Observable<AuthState> {
-  /** Asks who is signed in; never rejects. After the first answer an outage changes nothing. */
-  refresh(): Promise<void>;
+  /** Asks who is signed in; never rejects, false = no answer. After the first answer an outage changes nothing. */
+  refresh(): Promise<boolean>;
   login(username: string, password: string): Promise<void>;
   /** Creates the account; does not sign in. */
   signUp(username: string, password: string): Promise<void>;
@@ -110,6 +117,8 @@ export interface AuthPort extends Observable<AuthState> {
   /** An unclear outcome rejects with code PASSWORD_CHANGE_UNKNOWN and signs out. */
   changePassword(currentPassword: string, newPassword: string): Promise<PasswordChange>;
 }
+
+// ---------------- seller centre ----------------
 
 export interface KeysetPage<T> {
   items: T[];
@@ -156,7 +165,6 @@ export interface StoreOrderPort {
 export interface CreateStoreInput {
   code: string;
   name: string;
-  ownerId: string;
   email?: string;
   phone?: string;
   address: Address;
@@ -261,8 +269,7 @@ export interface Services {
   categories: CategoryPort;
   cart: CartPort;
   orders: OrderPort;
-  /** The shopper's mock session; staff sign in through `auth`. */
-  session: SessionPort;
+  profile: ProfilePort;
   auth: AuthPort;
   memberships: MembershipPort;
   members: MemberPort;

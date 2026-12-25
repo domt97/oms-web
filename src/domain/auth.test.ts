@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountError, afterMe, passwordFailure, sellerView, senderNow, waitText, type AuthState } from './auth';
+import { accountError, afterMe, passwordFailure, sessionView, senderNow, shopperGate, shopperOf, waitText, type AuthState } from './auth';
 import { AppError } from './errors';
-import { handleProblem, passwordProblem } from './staffAccount';
+import { handleProblem, passwordProblem } from './account';
 
 const lan = { userId: 'u1', displayName: 'lan' };
 const minh = { userId: 'u2', displayName: 'minh' };
@@ -27,15 +27,31 @@ describe('session state after /auth/me', () => {
   });
 });
 
-describe('what the Seller Centre shows', () => {
+describe('what the signed-in pages show', () => {
   it('keeps the pages, hidden, only for an expired session', () => {
-    assert.deepEqual(sellerView(signedIn), { show: 'pages', pagesOf: lan, hidden: false });
-    assert.deepEqual(sellerView({ status: 'signedOut', reason: 'expired', heldUser: lan }), { show: 'signIn', pagesOf: lan, hidden: true });
+    assert.deepEqual(sessionView(signedIn), { show: 'pages', pagesOf: lan, hidden: false });
+    assert.deepEqual(sessionView({ status: 'signedOut', reason: 'expired', heldUser: lan }), { show: 'signIn', pagesOf: lan, hidden: true });
     for (const reason of ['none', 'left', 'passwordChanged', 'passwordUnknown'] as const) {
-      assert.equal(sellerView({ status: 'signedOut', reason, heldUser: lan }).pagesOf, undefined, reason);
+      assert.equal(sessionView({ status: 'signedOut', reason, heldUser: lan }).pagesOf, undefined, reason);
     }
   });
-  it('an outage offers a retry, not the sign-in form', () => assert.equal(sellerView({ status: 'unavailable', error: down }).show, 'unavailable'));
+  it('an outage offers a retry, not the sign-in form', () => assert.equal(sessionView({ status: 'unavailable', error: down }).show, 'unavailable'));
+});
+
+describe('a shopper outside the signed-in pages', () => {
+  const expired: AuthState = { status: 'signedOut', reason: 'expired', heldUser: lan };
+  it('is sent to the sign-in form only when known to be signed out', () => {
+    assert.equal(shopperGate({ status: 'unknown' }), 'wait');
+    assert.equal(shopperGate({ status: 'unavailable', error: down }), 'retry');
+    assert.equal(shopperGate(signedIn), 'go');
+    assert.equal(shopperGate(expired), 'signIn');
+    assert.equal(shopperGate({ status: 'signedOut', reason: 'none' }), 'signIn');
+  });
+  it('has a cart only while signed in; an ended session only reads it', () => {
+    assert.deepEqual(shopperOf(signedIn), { userId: 'u1', mayWrite: true });
+    assert.deepEqual(shopperOf(expired), { userId: 'u1', mayWrite: false });
+    for (const s of [{ status: 'unknown' }, { status: 'unavailable', error: down }, { status: 'signedOut', reason: 'left', heldUser: lan }] as AuthState[]) assert.equal(shopperOf(s), undefined, s.status);
+  });
 });
 
 describe('who is signed in now, compared with who sent the call', () => {
@@ -81,10 +97,10 @@ describe('texts of the account forms', () => {
   it('a sign-up without an answer says the account may exist', () => assert.match(accountError('signUp', new AppError(503, 'x')).message, /may exist/));
 });
 
-describe('staff account form hints (BR-USR-08, BR-USR-09)', () => {
+describe('account form hints (BR-USR-08, BR-USR-09)', () => {
   it('handle', () => {
     for (const ok of ['lan', 'lan.pho_1-2', 'a'.repeat(64)]) assert.equal(handleProblem(ok), undefined, ok);
-    for (const bad of ['', 'ab', 'a'.repeat(65), 'Lan', 'lan pho', 'lần']) assert.ok(handleProblem(bad), bad);
+    for (const bad of ['', 'ab', 'a'.repeat(65), 'Lan', 'lan pho', 'lần', '090123', '1_2-3']) assert.ok(handleProblem(bad), bad);
   });
   it('password', () => {
     assert.equal(passwordProblem('a'.repeat(12), 'lan'), undefined);

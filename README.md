@@ -47,9 +47,9 @@ Serve it behind a reverse proxy that routes `/v1/` and `/auth/` to oms-gateway (
 
 | Real (backend) | Temporary (front end, replaceable behind a port) |
 |----------------|--------------------------------------------------|
-| Staff sign-in, sign-up, change password; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
+| One sign-in for shoppers and staff, sign-up, change password; the shopper's name and phone; the member's merchants and stores; settings, hours, closures, products, collections, stock and movements | Storefront catalog = aggregation over a bounded list of shops (no public catalog API yet) |
 | | Categories: static word lists |
-| | Shopper sign-in, cart and orders: kept in the browser; checkout does not reserve stock or notify shops |
+| | The shopper's cart and orders: kept in the browser; checkout does not reserve stock or notify shops |
 | | Seller list of closures: remembered in the browser (no list API yet) |
 
 Backend gaps the UI works around are listed in `docs/architecture.md` §1 and §4.

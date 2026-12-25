@@ -1,8 +1,8 @@
 import { AppError } from './errors';
 
-// The staff session as the browser sees it (ADR 0009 in oms-workspace). Pure decisions, so they are tested without React.
+// The session as the browser sees it: one for shoppers and staff (BR-USR-14; ADR 0009 and 0010 in oms-workspace). Pure decisions, so they are tested without React.
 
-export interface StaffUser {
+export interface SessionUser {
   userId: string;
   displayName: string;
 }
@@ -21,11 +21,11 @@ export type AuthState =
   | { status: 'unknown' }
   /** Before the first answer only: later an outage changes nothing. */
   | { status: 'unavailable'; error: AppError }
-  | { status: 'signedIn'; user: StaffUser }
-  | { status: 'signedOut'; reason: SignedOutReason; heldUser?: StaffUser; othersMayBeSignedIn?: boolean };
+  | { status: 'signedIn'; user: SessionUser }
+  | { status: 'signedOut'; reason: SignedOutReason; heldUser?: SessionUser; othersMayBeSignedIn?: boolean };
 
 /** What `/auth/me` answered. */
-export type MeAnswer = { kind: 'user'; user: StaffUser } | { kind: 'none' } | { kind: 'failed'; error: AppError };
+export type MeAnswer = { kind: 'user'; user: SessionUser } | { kind: 'none' } | { kind: 'failed'; error: AppError };
 
 export function afterMe(state: AuthState, answer: MeAnswer): AuthState {
   if (answer.kind === 'user') {
@@ -51,14 +51,14 @@ export function senderNow(sentAs: string | undefined, answer: MeAnswer): SenderN
   return answer.user.userId === sentAs ? 'same' : 'other';
 }
 
-/** What the Seller Centre shows. `pagesOf` = whose pages are mounted; `hidden` = kept, under the sign-in form. */
-export interface SellerView {
+/** What the Seller Centre and the storefront's signed-in pages show. `pagesOf` = whose pages are mounted; `hidden` = kept, under the sign-in form. */
+export interface SessionView {
   show: 'loading' | 'unavailable' | 'signIn' | 'pages';
-  pagesOf?: StaffUser;
+  pagesOf?: SessionUser;
   hidden: boolean;
 }
 
-export function sellerView(state: AuthState): SellerView {
+export function sessionView(state: AuthState): SessionView {
   switch (state.status) {
     case 'unknown':
       return { show: 'loading', hidden: false };
@@ -69,6 +69,29 @@ export function sellerView(state: AuthState): SellerView {
     case 'signedOut':
       return { show: 'signIn', pagesOf: state.reason === 'expired' ? state.heldUser : undefined, hidden: true };
   }
+}
+
+/** May a shopper do something that needs an account? `wait`: not known yet; `retry`: nobody could say. */
+export type ShopperGate = 'wait' | 'retry' | 'signIn' | 'go';
+
+export function shopperGate(state: AuthState): ShopperGate {
+  switch (state.status) {
+    case 'unknown':
+      return 'wait';
+    case 'unavailable':
+      return 'retry';
+    case 'signedOut':
+      return 'signIn';
+    case 'signedIn':
+      return 'go';
+  }
+}
+
+/** Whose cart and demo orders this browser shows. An ended session only reads: its pages are still mounted, hidden. */
+export function shopperOf(state: AuthState): { userId: string; mayWrite: boolean } | undefined {
+  if (state.status === 'signedIn') return { userId: state.user.userId, mayWrite: true };
+  if (state.status === 'signedOut' && state.reason === 'expired' && state.heldUser) return { userId: state.heldUser.userId, mayWrite: false };
+  return undefined;
 }
 
 export interface PasswordChange {

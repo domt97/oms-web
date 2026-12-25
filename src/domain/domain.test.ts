@@ -5,7 +5,7 @@ import { matchesQuery } from './catalog';
 import { availableFor, cannotBuy, checkedTrend, isStockOut, movementEffect, stockBySku, stockTrend, stockVersion, type Inventory, type StockMovement } from './inventory';
 import { isValidMerchantCode, normaliseMerchantCode } from './merchant';
 import { formatFromPrice, formatMoney, formatPriceRange } from './money';
-import { isValidPhone, splitIntoOrders } from './order';
+import { splitIntoOrders } from './order';
 import { isOpenNow, normaliseHours, type Store } from './store';
 
 const line = (over: Partial<CartLine> = {}): CartLine => ({
@@ -85,10 +85,12 @@ describe('checkout split (Q3)', () => {
     assert.deepEqual(orders.map((o) => o.total), [35000, 20000]);
     assert.ok(orders.every((o) => o.checkoutId === 'co1' && o.customerId === 'c1'));
   });
-  it('validates Vietnamese phone numbers', () => {
-    assert.ok(isValidPhone('0900 000 000'));
-    assert.ok(isValidPhone('+84900000000'));
-    assert.equal(isValidPhone('12345'), false);
+  it('keeps nobody\'s contact data in a demo order', () => {
+    const [order] = splitIntoOrders(
+      { customerId: 'c1', lines: [line()], delivery: { recipient: 'Lan Pham', phone: '0900000000', address: '12 Le Loi', note: 'ring twice' }, payment: 'COD' },
+      { checkoutId: 'co1', newId: () => 'o1', now: '2026-10-27T00:00:00Z' },
+    );
+    assert.doesNotMatch(JSON.stringify(order), /Lan Pham|0900000000|Le Loi|ring twice/);
   });
 });
 

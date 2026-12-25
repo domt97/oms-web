@@ -26,7 +26,7 @@ become two deployables later (§9).
 | Public catalog across merchants — shop list, feed, search (**BR-USR-05**, 🟢 later phase) | **Missing**; only per-store listing under a merchant path, no keyword/status filter | `AggregatingCatalogAdapter` with hard limits (§4.1) |
 | Shop list for shoppers | **Missing** | `ShopDirectory`: featured-shops file + demo mode (§4.2) |
 | Categories | **Missing** (`categoryId` exists, no API) | Four static word lists looked up in product names (§4.1) |
-| Shopper identity | **Missing** | Mock session (name + phone) |
+| Shopper identity | The same account and session as staff (BR-USR-14), oms-gateway `/auth/**`; the profile (name, phone) in customer-service `/v1/customer/me` (ADR 0010 in oms-workspace) | Sign-up, sign-in, account page (§6.5) |
 | Cart, orders, payment, delivery quote | **Missing** (cart-service, order-service planned) | Local mock adapters, clearly labelled |
 | Staff identity, merchant membership | oms-gateway `/auth/**` (ADR 0009 in oms-workspace), stores-service memberships | Sign-in, sign-up, change password; the member's merchants and stores (§6.1) |
 
@@ -35,9 +35,9 @@ become two deployables later (§9).
 ```
 src/
   domain/      pure TypeScript: models + rules. No React, no fetch, no storage.
-  ports/       interfaces the UI needs (CatalogPort, CartPort, OrderPort, SessionPort, seller ports, Services)
-  adapters/    port implementations: http/ (auth/ = the gateway's session endpoints, stores-service, inventory-service + DTOs + mappers, s3/ presigned upload), catalog/, local/, static/
-  shared/      lib/ (router, async hooks, services context, formatting) and ui/ (kit, icons, styles). No business rules.
+  ports/       interfaces the UI needs (CatalogPort, CartPort, OrderPort, ProfilePort, AuthPort, seller ports, Services)
+  adapters/    port implementations: http/ (auth/ = the gateway's session endpoints, customer/, stores-service, inventory-service + DTOs + mappers, s3/ presigned upload), catalog/, local/, static/
+  shared/      lib/ (router, async hooks, services context, formatting), ui/ (kit, icons, styles) and account/ (sign-in, sign-up and password forms of both apps). No business rules.
   features/
     storefront/  StorefrontApp (layout + routes) and pages: products, shop, product, cart, checkout, orders, account
     seller/      SellerApp (sign-in guard, layout + routes) and pages: account, merchants, members, stores, orders, products, collections
@@ -73,6 +73,8 @@ Only decided rules (✅ / 🟢) or rules the owner confirmed on 2026-10-27; disp
 | One currency, VND, whole đồng | `domain/money.ts` | BR-MER-01, BR-STO-03 (gap: `currency` fields are free text → non-VND cart lines are flagged) |
 | Merchant code: 1–50 ASCII letters/digits, case-insensitive | `domain/merchant.ts` | BR-MER-04 |
 | Account required to build a cart and order; one cart per customer | sign-in guard on add-to-cart; cart keyed by customer | BR-USR-02, BR-CRT-01 |
+| Name and phone of the customer; what a failed save means | `domain/customer.ts` (§6.5) | BR-USR-15, BR-MER-01 |
+| Username (a new one has a letter) and password hints | `domain/account.ts` | BR-USR-08, BR-USR-09 |
 | Cart groups by shop; same SKU merges; per-line max 99 | `domain/cart.ts` | BR-CRT-01 (🟢); BR-CRT-02 (🟢 max 99, 2026-10-27) |
 | Checkout = one order per store, one `checkoutId` | `domain/order.ts` `splitIntoOrders` | BR-ORD-01 |
 | Only ACTIVE stores take orders and appear in feeds; non-ACTIVE shop pages say "not taking orders" | `domain/store.ts` `takesOrders` | BR-STO-02 order rule — **decided 2026-10-27** |
@@ -101,8 +103,8 @@ The front end never decides real availability, prices or totals: order-service w
 | `CategoryPort` | static word lists | category API |
 | `CartPort` | local, per customer | cart-service (server cart, BR-CRT-05) |
 | `OrderPort` | local mock, split per store | order-service (one request, idempotency key, all-or-nothing) |
-| `SessionPort` (shopper) | local mock sign-in | customer accounts, one login with staff (BR-USR-14; design: oms-workspace open question 58) |
-| `AuthPort` (staff session) | HTTP, oms-gateway `/auth/**` | same |
+| `ProfilePort` (the customer's own name and phone) | HTTP, customer-service `/v1/customer/me` | same |
+| `AuthPort` (the session of shoppers and staff) | HTTP, oms-gateway `/auth/**` | same |
 | `MembershipPort` (my merchants, my stores of a merchant) | HTTP | same |
 | `MemberPort`, `InvitationPort` (members of a merchant; invite, revoke, accept) | HTTP | same |
 | `StoreOrderPort` (a store's orders: list, accept, reject) | HTTP, order-service | same |
@@ -142,8 +144,8 @@ directory adapter does, and only in demo mode. Turn demo mode off for any shared
 
 Until the public catalog exists, the storefront calls merchant-scoped stores-service endpoints and the unscoped
 inventory read (open question 6). The gateway lets exactly these four reads through without a session (store detail,
-product search, product detail, inventory by product); any other call from the storefront is a 401. The storefront never
-calls `/auth/**`. Consequences:
+product search, product detail, inventory by product); of the storefront's other calls only `/auth/**` works without one.
+The anonymous reads do not keep a session alive (§6.5). Consequences:
 
 - **These four reads must stay anonymous until the public catalog API (BR-USR-05) ships**, also when stores-service
   enforces staff tokens, otherwise the storefront breaks (recorded as oms-workspace open question 34; oms-web is listed as a consumer in `integration.md`).
@@ -157,7 +159,8 @@ calls `/auth/**`. Consequences:
   (`domain/productFilter.ts`). While a price slider moves only the list follows; the URL gets one step once it rests, and Back or a new search
   before that drops it.
 - Path-based routes. Storefront: `/`, `/search`, `/shop/:merchantId/:storeId`,
-  `/product/:merchantId/:storeId/:productId`, `/cart`, `/checkout`, `/orders`, `/login?next=`.
+  `/product/:merchantId/:storeId/:productId`, `/cart`, `/checkout`, `/orders`, `/login?next=`, `/sign-up?next=`, `/account`
+  (`?welcome=1&next=` right after signing in without a profile).
   Seller Centre: `/seller/sign-in`, `/seller/sign-up`, `/seller/change-password`, `/seller/merchants`, `/seller/accept-invitation`, `/seller/m/:merchantId`, `/seller/m/:merchantId/stores/new`, `/seller/m/:merchantId/members`,
   `/seller/m/:merchantId/s/:storeId[/orders|/products|/products/new|/products/:id|/products/:id/edit|/collections|/collections/:id|/settings|/closures]`.
 - `/seller` and `/seller/**` (exact segment match) → Seller Centre; everything else → storefront.
@@ -169,14 +172,14 @@ calls `/auth/**`. Consequences:
 - Production: one origin for the app and the API. The reverse proxy routes `/v1/` and `/auth/` to oms-gateway and serves
   `index.html` for unknown paths **except** these two (an unknown API path must return the gateway's 404, not HTML with 200).
   Once the apps are split, the storefront host should not route seller write endpoints.
-- `/login?next=` only accepts same-app paths (no `//host`, no `/seller`, no reserved prefixes).
+- `next` (`/login`, `/sign-up`, `/account`) only accepts same-app paths (no `//host`, no `/seller`, no reserved prefixes).
 
 ## 6. State, loading and errors
 
 | Kind | Where |
 |------|-------|
 | Server data | per page with `useAsync` (stale responses ignored) |
-| Cart, orders, shopper session, staff session, seller workspace | adapter-owned observables, read with `useObservable` (`useSyncExternalStore`) |
+| Session, cart, orders, seller workspace | adapter-owned observables, read with `useObservable` (`useSyncExternalStore`) |
 | Open stock changes | an observable of the signed-in Seller Centre (§6.4) |
 | Forms | local state; writes through `useAction` (pending state, ignores double submit), a stock change through its own state (§6.4) |
 
@@ -200,12 +203,12 @@ VND, dimensions ≤ 2 decimals. The `step` of an `<input type="number">` must ma
 otherwise): the browser's own step check blocks submission, and a too-coarse step (e.g. 1000) silently rejects valid
 stored values. Show the formatted amount next to a price so `30.000` visibly reads as 30 đồng.
 
-### 6.1 Staff session
+### 6.1 Session
 
-The session is an httpOnly cookie of oms-gateway; the page knows only `{userId, displayName}`, in memory. The browser
+One session for the storefront and the Seller Centre; what only the storefront does is in §6.5. It is an httpOnly cookie of oms-gateway; the page knows only `{userId, displayName}`, in memory. The browser
 contract is oms-workspace `architecture/integration.md` → *REST — oms-gateway*. Decisions are pure functions in
-`domain/auth.ts`; the adapter is `adapters/http/auth/authService.ts`; the guard is `SellerApp` (convenience only: the
-server authorises).
+`domain/auth.ts`; the adapter is `adapters/http/auth/authService.ts`; the guards are `SellerApp` and the
+storefront's `RequireSignIn` (convenience only: the server authorises).
 
 - **CSRF:** every non-GET sends `X-XSRF-TOKEN`, read from the cookie right before the call (`GET /auth/csrf` first when
   there is none). `CSRF_INVALID` → a new token and one repeat. The token changes when
@@ -215,14 +218,14 @@ server authorises).
   someone else → not repeated, their own pages are mounted; nobody → the session expired. `/auth/**` calls are never repeated.
 - **Expired session:** the sign-in form replaces the page on screen, the page stays mounted but hidden and inert. The
   same user goes on where they were (a half-filled form survives, failed loads run again); another user starts fresh. An explicit
-  sign-out unmounts everything. Code with timers in the Seller Centre must stop while nobody is signed in.
+  sign-out unmounts everything. Code with timers must stop while nobody is signed in.
 - **Outage (503, timeout):** never a sign-out. Before the first answer the page offers "try again"; later nothing changes.
 - **Password change:** 30 s of its own (the gateway may need about 22 s). Without a clear answer it counts as "maybe changed":
   signed out, and the form says to try the new password, then the old one. When another tab signed in or out meanwhile, that newer
   session is left alone. A sign-out during a change wins over the session the change brings.
 - **Tabs** share the cookie and tell each other over `BroadcastChannel` `oms-auth` (signed in, signed out, change started,
   change ended; no user data). While a change runs no tab asks `/auth/me`: the browser may still hold the old cookie. On focus
-  a tab asks again.
+  a Seller Centre tab asks again, a storefront tab as in §6.5.
 - **Writes without an answer:** `AppError.outcomeUnknown` and the text "it may have been saved". `AUTH_UNAVAILABLE`,
   `MEMBER_BUSY`, `ORDER_BUSY` and stores-service's import 503 (no code) mean nothing was written; `STOCK_BUSY` does not promise
   that. A call with an idempotency key says "send it again" instead of "check first".
@@ -289,10 +292,33 @@ server authorises).
   only when `updatedAt` and the number on hand are the same as before do both belong together. Otherwise, or with a movement type this
   build does not know, the page shows no chart. The history below it has the same facts as a table.
 
+### 6.5 Shoppers
+
+`features/storefront/account/`; rules in `domain/auth.ts` (`shopperGate`, `shopperOf`) and `domain/customer.ts`; the contract is oms-workspace
+`architecture/integration.md` → *REST — customer-service*.
+
+- **"Signed out" only when that is known.** Until `/auth/me` has answered, or when it cannot, the header says "Account", and "Add to cart" asks
+  once more and then says that nothing was added. Only a known signed-out shopper is sent to `/login`.
+- **After every sign-in** on `/login` or `/sign-up` (`AfterSignIn`, not the forms: the state changes before their call returns) the profile is read:
+  none → the profile form with "Not now"; a profile, a failure or no answer within 3 s → on to `next`.
+- **A sign-up signs in by itself**, in both apps; when only that fails, the sign-in form says that the account exists.
+- **Activity** (BR-USR-17): browsing calls no signed-in endpoint, so what the shopper does (pointer, key, wheel, touch, coming back to the tab) asks `/auth/me`, at most
+  every 5 minutes, or 30 s after a failure (`shared/lib/activity.ts`). There is no timer: an idle page never keeps a session alive. Nothing is asked
+  while signed out.
+- **Never another user's profile:** the path `/v1/customer/me` names nobody and the browser may hold someone else's cookie by now. Reads compare
+  `customerId` with the user of the page, writes send `X-Expected-User`. A difference shows nothing and asks who is signed in.
+- **Saving** sends the `revision` that was loaded. 409 `PROFILE_CHANGED`, or a 404 because it was deleted: the profile is read again, what was typed stays, and the user
+  chooses. Without a clear answer: "Save again: that is safe" (the same details again change nothing). `domain/customer.ts` `profileProblem` holds the table;
+  what it does not know counts as unclear.
+- **Phone numbers** are sent as E.164; a national number is read as Vietnamese (`parsePhone`, one country constant).
+- **Checkout** takes name and phone from the profile for the fields that were not touched, and never waits for it.
+- **Cart and demo orders** belong to the user id, stay in the browser after a sign-out, and are readable but closed while a session has expired. A demo order keeps no recipient, phone,
+  address or note. What the former mock sign-in kept (name, phone, address) is removed when the app opens.
+
 Errors: one `AppError` (status, message, details, `code`, `retryAfterSeconds`, `outcomeUnknown`, `requestId`). 4xx messages from oms-core `ErrorResponse` are user-facing and
 shown as-is (incl. 409, 422); **5xx text is never shown** — the user sees a generic message plus a request id.
 
-Local storage (temporary adapters only; nothing about the staff session): keys `oms-web:v1:*` (when the shape of one store
+Local storage (temporary adapters only; of the session only the user id, in the names of the cart and the demo orders and in the orders; no name, phone, address or username): keys `oms-web:v1:*` (when the shape of one store
 changes, give that store a new name and migrate, as `seller-workspace-2` does; the prefix is shared by all of them),
 guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write per operation.
 
@@ -301,8 +327,8 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 - **Observability**: every call to our services sends `X-Request-Id`; the services' request filter logs headers, so a
   browser error can be traced. The presigned PUT to file storage sends only its signed headers (`adapters/http/s3/uploader.ts`);
   the upload URL is a bearer link and is never logged or put in an error message. Client error reporting (e.g. to a collector) is a later step.
-- **Security**: no secrets in the bundle. The staff session is an httpOnly cookie of the gateway with
-  CSRF protection (§6.1); no token, password or username in storage, URLs or the console; the Seller Centre guard is UX only — the server
+- **Security**: no secrets in the bundle. The session is an httpOnly cookie of the gateway with
+  CSRF protection (§6.1); no token, password or username in storage, URLs or the console; the guards are UX only — the server
   authorizes. Redirects are refused (`redirect: 'manual'`). Merchant text is rendered as text (no `dangerouslySetInnerHTML`); images only from http(s) URLs with
   `referrerPolicy="no-referrer"`. Add a Content-Security-Policy at the edge; its `connect-src` must allow the file
   storage origin of the presigned import upload (cross-origin, allowed by the bucket's CORS rule in the `development`
@@ -328,7 +354,8 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 |-------|------|---------|
 | Domain | import file (.xlsx, 5 MB), money, merchant code, cart (group, merge, clamp, checks), split per store, open-now boundary, stock level (incl. Not available, unknown vs no record), movement effect, stock trend, search, product filters (URL round trip, invalid values, price overlap, currencies, price scale), safe URLs, product form (status moves, limits, prices, no-data-loss round trip, 409 classification) | `npm test` |
 | Adapters | DTO → domain mapping on fixtures shaped like the Java DTOs; HTTP client (4xx text, 5xx masking, request id, network errors); import upload (exact size, file-name-only import body, presigned PUT with exactly the signed headers, error messages without the URL, never importing after a failed upload); catalog aggregation (caps, concurrency, status filter, partial failure, dedupe, stock exposure, cart checks); inventory 404 = no record for shoppers, other errors = unknown; category words (whole words, accents) | `npm test` |
-| Staff session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
+| Session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
+| Shoppers | what each session state allows, where a sign-in leads, activity (at most every 5 minutes, one at a time, none by itself), phone and name rules, outcomes of a failed save, another user's profile never given, `X-Expected-User` also on a CSRF repeat, cart per user, no contact data in storage, old mock data removed | `npm test` |
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Stock changes | when a key is kept or renewed (every state and answer, repeats refused for each reason, late answers), one call per inventory, what is asked before leaving; paths, header, body, cursor; the key on a CSRF repeat | `npm test` |
@@ -340,12 +367,13 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 Runner: `tsx --test` (Node's test runner); no framework dependency.
 
 **Not verified automatically**: the real backends, the Vite proxy, the production SPA fallback, the import page wiring,
-the browser's CORS preflight to file storage, the React wiring of the staff session (page kept under the sign-in form, leaving the old
-user's URL, failed loads run again), the React wiring of the orders page, the members pages, the stock page, the shop page (slider, Back) and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
+the browser's CORS preflight to file storage, the React wiring of the session (page kept under the sign-in form, leaving the old
+user's URL, failed loads run again) and of the account page, the React wiring of the orders page, the members pages, the stock page, the shop page (slider, Back) and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
 (a too-large or non-.xlsx file is refused before anything is sent). Smoke check
 against the dev stack: open `/seller` → create an account → sign in → register merchant → create store → create product → stock appears (Refresh) → receive stock
-→ storefront home shows shop + product → filter by category, price and shop, then Back (also right after moving a slider) → sign in → add to cart → write off stock in the Seller Centre → cart flags
-the line → fix → checkout creates one order per shop. Staff session: two tabs, change the password in one while the other has a half-filled form (it stays) → delete the
+→ storefront home shows shop + product → filter by category, price and shop, then Back (also right after moving a slider) → add to cart (sign-in form → create an account → name and phone, or Not now → back on the product) → add to cart → write off stock in the Seller Centre → cart flags
+the line → fix → checkout creates one order per shop, name and phone filled in. Shopper: edit the profile in two tabs (409: Save mine, Use the saved ones) → delete it in one, save in the other → stop customer-service and save (not known; Save again) → start
+it → sign in as someone else in the other tab → "Add to cart" right after a reload → sign out (the Seller Centre too). Session: two tabs, change the password in one while the other has a half-filled form (it stays) → delete the
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
@@ -364,7 +392,7 @@ with inventory-service stopped instead → stock unknown, buying not blocked.
 1. Public catalog/search API → `HttpCatalogAdapter`; delete aggregation and the shop directory. **Before** step 3.
 2. cart-service / order-service → HTTP adapters; checkout sends one request with an idempotency key
    (BR-CRT-04); totals and delivery fee from the server.
-3. Staff side of identity: done (§6.1), store orders (§6.2), members, invitations and role-based actions (§6.3) and stock on the store-scoped paths (§6.4) too. Shopper accounts: after open question 58.
+3. Staff side of identity: done (§6.1), store orders (§6.2), members, invitations and role-based actions (§6.3) and stock on the store-scoped paths (§6.4) too. Shopper accounts: done (§6.5); a confirmed email and "forgot password" come with ADR 0010 part 2.
 4. Split deployables: two Vite entries (or packages) for storefront and Seller Centre; `domain`/`ports`/`adapters`/`shared`
    become a shared package; drop demo mode.
 5. Swap the in-house router/async hooks for react-router / TanStack Query (ADR 0001 trigger).
@@ -393,3 +421,4 @@ needed — then adopt react-router and TanStack Query; only `shared/lib` and its
 | 2026-12-24 | Stock is read and adjusted on the store-scoped paths, each change with an idempotency key kept in memory until it is settled (BR-INV-12, §6.4); a key lost by a sign-out in another tab is accepted | owner (plan approved) |
 | 2026-12-24 | New look on every page (purple, Plus Jakarta Sans, rounded cards, pills instead of the sidebar); dark mode stays, with a dark version of the new colours | owner (preview and plan approved) |
 | 2026-12-24 | Shop page with filters by price, shop and category instead of banners; four categories (Coffee, Clothing, Home, Tech) as word lists until a category API exists, instead of eight food buttons; stock page with a chart of the last changes | owner (preview and plan approved) |
+| 2026-12-25 | Real shopper accounts, one session with the Seller Centre (BR-USR-14, §6.5). Proposed with the PR, accepted when the owner merges it: a sign-up signs in by itself in both apps; without a profile its form comes after signing in, with "Not now"; demo orders keep no contact data, so My orders shows no address | proposed |
