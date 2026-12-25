@@ -6,6 +6,8 @@ import {
   emptySkuRow,
   isAbsoluteHttpUrl,
   nextProductStatuses,
+  priceHint,
+  priceStep,
   removedSkus,
   productFormProblems,
   toEditForm,
@@ -36,14 +38,14 @@ const product = (over: Partial<Product> = {}): Product => ({
   ...over,
 });
 
-const row = (over: Partial<SkuFormRow> = {}): SkuFormRow => ({ ...emptySkuRow(), sku: 'A', price: '1000', ...over });
+const row = (over: Partial<SkuFormRow> = {}): SkuFormRow => ({ ...emptySkuRow('VND'), sku: 'A', price: '1000', ...over });
 const form = (over: Partial<ProductForm> = {}): ProductForm => ({ name: 'P', description: '', status: 'ACTIVE', skus: [row()], images: [], ...over });
 
 describe('update-product form: no data loss (full replace)', () => {
   it('an untouched form sends back the stored state exactly (server sees no change)', () => {
     const p = product();
 
-    const input = toUpdateInput(p, toEditForm(p));
+    const input = toUpdateInput(p, toEditForm(p, 'VND'));
 
     assert.deepEqual(input, {
       version: 4,
@@ -65,7 +67,7 @@ describe('update-product form: no data loss (full replace)', () => {
 
   it('keeps fields the form does not edit when other fields change; removed rows are left out; new rows are trimmed', () => {
     const p = product();
-    const f = toEditForm(p);
+    const f = toEditForm(p, 'VND');
     f.name = '  Bubble Tea ';
     f.skus = [{ ...f.skus[0], price: '32000' }, row({ sku: ' NEW ', name: ' Large ', weight: '' })];
     f.images = ['https://img/3.jpg'];
@@ -83,7 +85,7 @@ describe('update-product form: no data loss (full replace)', () => {
 
   it('a cleared description and option name are sent as null', () => {
     const p = product();
-    const f = toEditForm(p);
+    const f = toEditForm(p, 'VND');
     f.description = '';
     f.skus[0] = { ...f.skus[0], name: '' };
 
@@ -95,7 +97,7 @@ describe('update-product form: no data loss (full replace)', () => {
 
   it('removing an option and typing its code again in a new row keeps that option (id, currency, dimensions)', () => {
     const p = product();
-    const f = toEditForm(p);
+    const f = toEditForm(p, 'VND');
     f.skus = [f.skus[1], row({ sku: ' MT-M ', name: 'Medium', price: '31000', weight: '350.5' })];
 
     const input = toUpdateInput(p, f);
@@ -106,20 +108,20 @@ describe('update-product form: no data loss (full replace)', () => {
 
   it('removedSkus lists the stored options the form leaves out', () => {
     const p = product();
-    const f = toEditForm(p);
+    const f = toEditForm(p, 'VND');
     f.skus = [f.skus[0]];
     assert.deepEqual(removedSkus(p, f).map((s) => s.id), ['k2']);
   });
 
   it('a cleared price on an existing option is refused (never sent as 0)', () => {
     const p = product();
-    const f = toEditForm(p);
+    const f = toEditForm(p, 'VND');
     f.skus[0] = { ...f.skus[0], price: '' };
     assert.throws(() => toUpdateInput(p, f), /price/);
   });
 
   it('refuses to build an update without a version (backend without the update API)', () => {
-    assert.throws(() => toUpdateInput(product({ version: undefined }), toEditForm(product())));
+    assert.throws(() => toUpdateInput(product({ version: undefined }), toEditForm(product(), 'VND')));
   });
 });
 
@@ -192,6 +194,79 @@ describe('update-product form: rules (BR-CAT-08..11, SKU price rule)', () => {
     assert.equal(isAbsoluteHttpUrl('/img/1.jpg'), false);
     assert.equal(isAbsoluteHttpUrl('javascript:alert(1)'), false);
     assert.ok(productFormProblems(form({ images: ['/relative.jpg'] })).some((p) => p.includes('http')));
+  });
+});
+
+describe('one currency per store (BR-STO-09)', () => {
+  const usd = () => {
+    const p = product();
+    p.skus[0] = { ...p.skus[0], price: 150, currency: 'USD' };
+    return p;
+  };
+
+  it('a stored option in another currency: empty price, the old one in the hint, and the form cannot be saved', () => {
+    const p = usd();
+    const f = toEditForm(p, 'VND');
+
+    assert.equal(f.skus[0].price, '');
+    assert.equal(priceHint(f.skus[0]), 'was $150.00, enter it in VND');
+    assert.deepEqual(productFormProblems(f), ['MT-M: this price was in USD. Enter it in VND, the currency of the store.']);
+    assert.throws(() => toUpdateInput(p, f), /price/);
+    assert.equal(f.skus[1].price, '45000', 'the others are as stored');
+    assert.equal(f.skus[1].replaces, undefined);
+  });
+
+  it('the price typed then is sent in the currency of the store, also when it is the same number', () => {
+    const p = usd();
+    for (const price of ['3900000', '150']) {
+      const f = toEditForm(p, 'VND');
+      f.skus[0] = { ...f.skus[0], price };
+      assert.deepEqual(productFormProblems(f), []);
+      const [sku] = toUpdateInput(p, f).skus;
+      assert.equal(sku.price, Number(price));
+      assert.equal(sku.currency, 'VND');
+      assert.equal(sku.id, 'k1');
+    }
+  });
+
+  it('an option removed and typed again is sent in the currency of the store', () => {
+    const p = usd();
+    const f = toEditForm(p, 'VND');
+    f.skus = [f.skus[1], row({ sku: 'MT-M', price: '3900000' })];
+    const sku = toUpdateInput(p, f).skus[1];
+    assert.deepEqual([sku.id, sku.price, sku.currency], ['k1', 3900000, 'VND']);
+  });
+
+  it('removing the option is enough to save the rest', () => {
+    const p = usd();
+    const f = toEditForm(p, 'VND');
+    f.skus = [f.skus[1]];
+    f.status = 'INACTIVE';
+    assert.deepEqual(productFormProblems(f), []);
+  });
+
+  it('a store with another currency: its products open unchanged, new options are in it, cents are allowed', () => {
+    const p = product();
+    p.skus = p.skus.map((s) => ({ ...s, price: 1.5, currency: 'USD' }));
+    const f = toEditForm(p, 'USD');
+    f.skus.push({ ...emptySkuRow('USD'), sku: 'NEW', price: '2.25' });
+    assert.deepEqual(productFormProblems(f), []);
+    assert.deepEqual(toUpdateInput(p, f).skus.map((s) => [s.price, s.currency]), [[1.5, 'USD'], [1.5, 'USD'], [2.25, 'USD']]);
+    assert.equal(priceStep('USD'), 0.01);
+    assert.equal(priceStep('VND'), 1);
+  });
+
+  it('an option stored in small letters is in the same currency: price kept, sent in capitals', () => {
+    const p = product();
+    p.skus = p.skus.map((s) => ({ ...s, currency: 'vnd' }));
+    const f = toEditForm(p, 'VND');
+    assert.deepEqual(f.skus.map((s) => [s.price, s.replaces]), p.skus.map((s) => [String(s.price), undefined]));
+    assert.ok(toUpdateInput(p, f).skus.every((s) => s.currency === 'VND'));
+  });
+
+  it('the hint shows how a typed amount reads', () => {
+    assert.equal(priceHint({ price: '30.000', currency: 'VND' }), '₫30');
+    assert.equal(priceHint({ price: '', currency: 'VND' }), undefined);
   });
 });
 

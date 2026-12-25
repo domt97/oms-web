@@ -4,7 +4,7 @@ import { matchesQuery } from './catalog';
 import { availableFor, cannotBuy, checkedTrend, isStockOut, movementEffect, stockBySku, stockTrend, stockVersion, type Inventory, type StockMovement } from './inventory';
 import { isValidMerchantCode, normaliseMerchantCode } from './merchant';
 import { formatFromPrice, formatMoney, formatPriceRange } from './money';
-import { isOpenNow, normaliseHours, type Store } from './store';
+import { isOpenNow, normaliseHours, storeCodeCapitals, storeCodeProblem, storeCurrency, type Store, type StoreConfig } from './store';
 
 describe('money (VND, Q9/Q33)', () => {
   it('formats whole đồng', () => {
@@ -32,6 +32,30 @@ describe('merchant code (BR-MER-04)', () => {
     for (const bad of ['M-001', 'M 001', 'TRÀ', '', 'A'.repeat(51)]) assert.equal(isValidMerchantCode(bad), false, bad);
   });
   it('normalises to upper case', () => assert.equal(normaliseMerchantCode(' m001 '), 'M001'));
+});
+
+describe('store code (BR-STO-01)', () => {
+  it('small letters become capitals; other letters stay as typed', () => {
+    assert.equal(storeCodeCapitals('q1_nguyenHue'), 'Q1_NGUYENHUE');
+    assert.equal(storeCodeCapitals('ıßé'), 'ıßé');
+  });
+  it('accepts 1–20 of A–Z, 0–9 and "_", trimmed', () => {
+    for (const code of ['Q', '9', '_', ' q1_hue ', 'A'.repeat(20)]) assert.equal(storeCodeProblem(code), undefined, code);
+  });
+  it('refuses everything else', () => {
+    assert.match(storeCodeProblem('  ') ?? '', /needs a code/);
+    assert.match(storeCodeProblem('A'.repeat(21)) ?? '', /at most 20/);
+    for (const code of ['Q1-HUE', 'Q1 HUE', 'Q1.HUE', 'HUẾ', 'ı', 'ß', 'Q1\n2', '１']) assert.match(storeCodeProblem(code) ?? '', /only the letters/, code);
+  });
+});
+
+describe('store currency (BR-STO-09)', () => {
+  const config = (currency: unknown) => ({ config: { currency } as StoreConfig });
+  it('in capitals; none when the settings are missing or unusable', () => {
+    assert.equal(storeCurrency(config('VND')), 'VND');
+    assert.equal(storeCurrency(config(' vnd ')), 'VND');
+    for (const store of [{}, { config: null }, config(null), config(''), config('VN'), config('1$2')]) assert.equal(storeCurrency(store), undefined);
+  });
 });
 
 describe('store open-now hint', () => {

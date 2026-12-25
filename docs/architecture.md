@@ -90,7 +90,9 @@ Only decided rules (✅ / 🟢) or rules the owner confirmed on 2026-10-27; disp
 | Product edit: SKU code is the identity and read-only once created; removing an option is a soft remove (the code stays reserved; typing the code again later brings back the same option with the values then entered — within one edit it is simply kept); status never goes back to DRAFT; an on-sale product needs an option on sale; limits 100 options / 20 images / 5000-character description; prices ≥ 0 with ≤ 2 decimals, whole VND | `domain/productForm.ts` (`nextProductStatuses`, `productFormProblems`) — hints only, the backend decides | BR-CAT-08..11, BR-MER-01 |
 | Store orders: time left to accept is counted from the server's clock, never the browser's time of day; staff reject with one of four codes, `ACCEPT_TIMEOUT` is only shown; after a 409 or a lost answer the order itself says what became of it | `domain/storeOrder.ts` | BR-ORD-08, BR-ORD-17 |
 | What each role is offered; who may handle which member; stores a role may give (≤ 100, a MANAGER at least one); what an accept without a clear answer means | `domain/membership.ts` `can`, `domain/members.ts` | BR-USR-06, BR-MER-07, BR-MER-10 |
-| Update-product is a **full replace**: fields the form does not edit (thumbnail, category, SKU currency and dimensions) are sent back as loaded, and untouched fields keep their stored value exactly, so an untouched form changes nothing | `domain/productForm.ts` `toUpdateInput` (round-trip tested) | stores-service#48 |
+| Update-product is a **full replace**: fields the form does not edit (thumbnail, category, SKU dimensions) are sent back as loaded, and untouched fields keep their stored value exactly, so an untouched form changes nothing | `domain/productForm.ts` `toUpdateInput` (round-trip tested) | stores-service#48 |
+| Every price is in the store's currency: product forms open only once the store is read; an option with a price in another currency has to be priced again before the product can be saved | `domain/store.ts` `storeCurrency`, `domain/productForm.ts` `toEditForm` | BR-STO-09 |
+| Store code: small letters are shown and sent as capitals; A–Z, 0–9 and "_", at most 20 | `domain/store.ts` `storeCodeProblem` | BR-STO-01 |
 
 The front end never decides real availability, prices or totals: order-service will (BR-CRT-04, BR-ORD-14, BR-PRC-03).
 
@@ -404,7 +406,9 @@ locks → sign out and reload ask first → start it → Send again counts once;
 a member of more than 50 stores (More stores…). Product edit: change a price and save (version +1) → remove an option
 (gone from the page; its stock row becomes "Not orderable" in inventory) → add the same code back (same option id) →
 save in two tabs (second gets 409 → Reload latest) → add a code used by another product (409, edits kept) → set every
-option "Not on sale" while the product is on sale (422). Stock not orderable (BR-CAT-04): a product whose stock rows do not exist yet
+option "Not on sale" while the product is on sale (422). Currency: a USD option in a VND store asks for its price in VND and cannot be saved without
+one; stop stores-service before opening New product (no form; start it → Try again). New store: type small letters in the middle of a code (the caret stays), paste more than 20 characters or a `-` (refused with
+a text). Stock not orderable (BR-CAT-04): a product whose stock rows do not exist yet
 (e.g. Debezium stopped) → storefront shows "Not available", buttons disabled; a cart line for it is blocked at checkout;
 with inventory-service stopped instead → stock unknown, buying not blocked.
 

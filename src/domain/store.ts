@@ -121,6 +121,27 @@ export function todaysHours(store: Pick<Store, 'config' | 'businessHours'>, now 
   return at ? store.businessHours.find((b) => b.dayOfWeek === at.day) : undefined;
 }
 
+/** BR-STO-01: 1–20 of A–Z, 0–9 and "_"; the code is part of every order number and never changes. */
+export const STORE_CODE_MAX = 20;
+
+/** Small ASCII letters become capitals, as on the server. Other letters stay as typed, so the rule below refuses them. */
+export const storeCodeCapitals = (text: string): string => text.replace(/[a-z]/g, (c) => c.toUpperCase());
+
+/** What is wrong with a typed code; undefined for a good one (the server decides). */
+export function storeCodeProblem(text: string): string | undefined {
+  const code = storeCodeCapitals(text.trim());
+  if (!code) return 'The store needs a code.';
+  if (code.length > STORE_CODE_MAX) return `A store code has at most ${STORE_CODE_MAX} characters.`;
+  if (!/^[A-Z0-9_]+$/.test(code)) return 'A store code has only the letters A–Z, digits and "_" (no spaces, no "-", no accents).';
+  return undefined;
+}
+
+/** The currency of every price in the store (BR-STO-09), in capitals; undefined when its settings cannot be read. */
+export function storeCurrency(store: Pick<Store, 'config'>): string | undefined {
+  const currency = store.config?.currency?.trim().toUpperCase();
+  return currency && /^[A-Z]{3}$/.test(currency) ? currency : undefined;
+}
+
 /** Decision 2026-10-27 (BR-STO-02): only ACTIVE stores take orders and appear in storefront feeds. */
 export function takesOrders(store: Pick<Store, 'status'>): boolean {
   return store.status === 'ACTIVE';

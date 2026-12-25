@@ -1,5 +1,5 @@
 import { sortedImages, type Product, type ProductStatus, type SkuStatus } from './catalog';
-import { CURRENCY } from './money';
+import { formatMoney } from './money';
 
 /** BR-CAT-11: per product. */
 export const PRODUCT_LIMITS = { skus: 100, images: 20, description: 5000, imageUrl: 2048 } as const;
@@ -40,8 +40,10 @@ export interface SkuFormRow {
   sku: string;
   name: string;
   price: string;
-  /** The SKU's own currency (existing SKUs keep theirs; new ones use the platform currency). */
+  /** The store's currency, for every option (BR-STO-09). */
   currency: string;
+  /** Set for a stored option with a price in another currency: the price is asked again in the store's. */
+  replaces?: { price: number; currency: string };
   weight: string;
   status: SkuStatus;
 }
@@ -55,7 +57,17 @@ export interface ProductForm {
 }
 
 let rowSequence = 0;
-export const emptySkuRow = (): SkuFormRow => ({ key: `new-${++rowSequence}`, sku: '', name: '', price: '', currency: CURRENCY, weight: '', status: 'ACTIVE' });
+export const emptySkuRow = (currency: string): SkuFormRow => ({ key: `new-${++rowSequence}`, sku: '', name: '', price: '', currency, weight: '', status: 'ACTIVE' });
+
+/** Đồng has no fraction (BR-MER-01). */
+export const priceStep = (currency: string): number => (currency === 'VND' ? 1 : 0.01);
+
+/** How the typed amount reads ("30.000" is thirty đồng, not thirty thousand), or which old price it takes the place of. */
+export function priceHint(row: Pick<SkuFormRow, 'price' | 'currency' | 'replaces'>): string | undefined {
+  const value = Number(row.price);
+  if (row.price.trim() && Number.isFinite(value)) return formatMoney(value, row.currency);
+  return row.replaces && `was ${formatMoney(row.replaces.price, row.replaces.currency)}, enter it in ${row.currency}`;
+}
 
 /** The code that is sent: existing codes exactly as stored (the backend does not trim), new codes trimmed. */
 export const effectiveCode = (row: SkuFormRow): string => (row.id ? row.sku : row.sku.trim());
@@ -79,10 +91,12 @@ export function productFormProblems(form: Pick<ProductForm, 'description' | 'sku
   for (const row of form.skus) {
     const label = effectiveCode(row) || 'new option';
     const price = Number(row.price);
-    if (!PLAIN_AMOUNT.test(row.price.trim()) || price >= PRICE_LIMIT || decimals(row.price) > 2) {
+    if (row.replaces && !row.price.trim()) {
+      problems.push(`${label}: this price was in ${row.replaces.currency}. Enter it in ${row.currency}, the currency of the store.`);
+    } else if (!PLAIN_AMOUNT.test(row.price.trim()) || price >= PRICE_LIMIT || decimals(row.price) > 2) {
       problems.push(`${label}: price must be zero or more, with at most 2 decimals.`);
-    } else if (row.currency === CURRENCY && decimals(row.price) > 0) {
-      problems.push(`${label}: a ${CURRENCY} price must be a whole number.`);
+    } else if (row.currency === 'VND' && decimals(row.price) > 0) {
+      problems.push(`${label}: a VND price must be a whole number.`);
     }
     if (row.weight.trim() !== '') {
       const weight = Number(row.weight);
@@ -140,30 +154,34 @@ export function removedSkus(product: Product, form: ProductForm): Product['skus'
   return product.skus.filter((s) => !keptIds.has(s.id) && !retyped.has(s.sku));
 }
 
-/** The edit form for a loaded product. */
-export function toEditForm(product: Product): ProductForm {
+/** The edit form for a loaded product of a store with this currency (`storeCurrency`). */
+export function toEditForm(product: Product, currency: string): ProductForm {
   return {
     name: product.name,
     description: product.description ?? '',
     status: product.status,
-    skus: product.skus.map((s) => ({
-      id: s.id,
-      sku: s.sku,
-      name: s.name ?? '',
-      price: toText(s.price),
-      currency: s.currency,
-      weight: toText(s.weight),
-      status: s.status,
-    })),
+    skus: product.skus.map((s) => {
+      const same = s.currency.toUpperCase() === currency;
+      return {
+        id: s.id,
+        sku: s.sku,
+        name: s.name ?? '',
+        price: same ? toText(s.price) : '',
+        currency,
+        ...(same ? {} : { replaces: { price: s.price, currency: s.currency } }),
+        weight: toText(s.weight),
+        status: s.status,
+      };
+    }),
     images: sortedImages(product).map((i) => i.imageUrl),
   };
 }
 
 /**
  * Update-product is a FULL replace: anything left out is cleared on the server. So every field the form does not edit
- * (thumbnail, category, each SKU's currency and dimensions) is sent back as loaded, and fields the user did not touch
+ * (thumbnail, category, each SKU's dimensions) is sent back as loaded, and fields the user did not touch
  * keep their stored value exactly. An untouched form therefore produces the stored state and the server answers
- * "no change" without writing. SKUs removed in the form are left out (soft remove, BR-CAT-09).
+ * "no change" without writing. Every option is sent in the store's currency (BR-STO-09). SKUs removed in the form are left out (soft remove, BR-CAT-09).
  */
 export function toUpdateInput(product: Product, form: ProductForm): ProductUpdate {
   if (product.version == null) throw new Error('This product has no version: the backend does not support updates yet.');
@@ -196,7 +214,7 @@ export function toUpdateInput(product: Product, form: ProductForm): ProductUpdat
           sku: s.sku,
           name: row.name.trim() || null,
           price: Number(row.price),
-          currency: s.currency,
+          currency: row.currency,
           weight: row.weight.trim() === '' ? null : Number(row.weight),
           length: s.length ?? null,
           width: s.width ?? null,
@@ -210,7 +228,7 @@ export function toUpdateInput(product: Product, form: ProductForm): ProductUpdat
           sku: s.sku,
           name: kept(row.name, s.name),
           price: requiredAmount(amount(row.price, s.price), s.sku),
-          currency: s.currency,
+          currency: row.currency,
           weight: amount(row.weight, s.weight),
           length: s.length ?? null,
           width: s.width ?? null,

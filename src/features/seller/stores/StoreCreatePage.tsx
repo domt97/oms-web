@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CURRENCY } from '../../../domain/money';
-import { DEFAULT_TIME_ZONE, defaultBusinessHours, hoursProblems, type Address } from '../../../domain/store';
+import { DEFAULT_TIME_ZONE, defaultBusinessHours, hoursProblems, STORE_CODE_MAX, storeCodeCapitals, storeCodeProblem, type Address } from '../../../domain/store';
 import { useAction, useMounted } from '../../../shared/lib/async';
 import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
@@ -25,12 +25,13 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
   const [maxOrders, setMaxOrders] = useState('');
   const [hours, setHours] = useState(defaultBusinessHours);
   const create = useAction((input: CreateStoreInput) => stores.create(merchantId, input));
+  const codeProblem = code ? storeCodeProblem(code) : undefined;
   const setAddr = (k: keyof Address) => (e: { target: { value: string } }) => setAddress((a) => ({ ...a, [k]: e.target.value }));
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const s = await create.run({
-      code: code.trim(),
+      code: storeCodeCapitals(code.trim()),
       name: name.trim(),
       email: email.trim() || undefined,
       phone: phone.trim() || undefined,
@@ -49,9 +50,17 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
       <form className="stack" onSubmit={onSubmit}>
         <Card title="Details">
           <div className="grid grid-2">
-            <Field label="Store code" hint="unique in your business, max 50">
-              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. Q1-NGUYENHUE" maxLength={50} required />
-            </Field>
+            <div>
+              <Field label="Store code" hint={`A–Z, 0–9 and "_", max ${STORE_CODE_MAX}; unique in your business, cannot change later`}>
+                {/* Shown in capitals, kept as typed: rewriting the text would move the caret. maxLength is above the limit so that a long paste is refused, not cut. */}
+                <Input value={code} onChange={(e) => setCode(e.target.value)} style={{ textTransform: 'uppercase' }} placeholder="Q1_NGUYENHUE" maxLength={50} required aria-invalid={codeProblem !== undefined} aria-describedby={codeProblem ? 'store-code-problem' : undefined} />
+              </Field>
+              {codeProblem && (
+                <div id="store-code-problem" className="small" role="alert" style={{ color: 'var(--danger)', marginTop: 4 }}>
+                  {codeProblem}
+                </div>
+              )}
+            </div>
             <Field label="Store name" hint="shown to shoppers">
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tea House Nguyen Hue" maxLength={255} required />
             </Field>
@@ -91,7 +100,7 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
             <Checkbox label="Allow pre-orders" checked={allowPreOrder} onChange={setAllowPreOrder} />
           </div>
           <p className="small muted" style={{ marginTop: 10 }}>
-            Time zone {DEFAULT_TIME_ZONE}, currency {CURRENCY} (one market, one currency).
+            Time zone {DEFAULT_TIME_ZONE}, currency {CURRENCY} (every price in this store; cannot change later).
           </p>
         </Card>
         <Card title="Business hours" pad={false}>
@@ -100,7 +109,7 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
         <HoursProblems hours={hours} />
         <ErrorBox error={create.error} title="Could not create the store" />
         <div className="row">
-          <Button type="submit" variant="primary" loading={create.pending} disabled={hoursProblems(hours).length > 0}>
+          <Button type="submit" variant="primary" loading={create.pending} disabled={codeProblem !== undefined || hoursProblems(hours).length > 0}>
             Create store
           </Button>
           <Button variant="ghost" onClick={() => navigate(merchantBase(merchantId))}>

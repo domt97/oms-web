@@ -64,7 +64,7 @@ function ConfigForm({ store, merchantId, onUpdated }: { store: Store; merchantId
           <Field label="Time zone">
             <Input value={form.timeZone} onChange={(e) => set({ timeZone: e.target.value })} required />
           </Field>
-          <Field label="Currency" hint="platform currency">
+          <Field label="Currency" hint="every price in this store; cannot change">
             <Input value={form.currency} disabled />
           </Field>
         </div>
