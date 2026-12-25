@@ -452,9 +452,9 @@ describe('browser storage', () => {
   it('moves the workspace to version 2 without the merchants; cart and orders are untouched', () => {
     const st = { id: 's1', merchantId: 'm1', code: 'Q1', name: 'Quận 1' };
     data.set('oms-web:v1:seller-workspace', JSON.stringify({ currentMerchantId: 'm1', merchants: [{ id: 'm1', code: 'A', name: 'A' }], stores: [st] }));
-    data.set('oms-web:v1:cart:mock-1', '[1]');
+    data.set('oms-web:v1:cart:u1', '[1]');
     assert.deepEqual(createLocalWorkspace().get(), { stores: [st], closures: {} });
-    assert.deepEqual([...data.keys()].sort(), ['oms-web:v1:cart:mock-1', 'oms-web:v1:seller-workspace-2']);
+    assert.deepEqual([...data.keys()].sort(), ['oms-web:v1:cart:u1', 'oms-web:v1:seller-workspace-2']);
     assert.deepEqual(createLocalWorkspace().get().stores, [st]);
   });
   it('survives a broken old workspace', () => {

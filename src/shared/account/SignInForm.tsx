@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { accountError, type SignedOutReason } from '../../../domain/auth';
-import { useAction } from '../../../shared/lib/async';
-import { Link } from '../../../shared/lib/router';
-import { useServices } from '../../../shared/lib/services';
-import { Button, Card, ErrorBox, Field, Input } from '../../../shared/ui/ui';
+import { accountError, type SignedOutReason } from '../../domain/auth';
+import { useAction } from '../lib/async';
+import { Link } from '../lib/router';
+import { useServices } from '../lib/services';
+import { Button, Card, ErrorBox, Field, Input } from '../ui/ui';
 
 const NOTICE: Record<SignedOutReason, string | undefined> = {
   none: undefined,
@@ -13,7 +13,18 @@ const NOTICE: Record<SignedOutReason, string | undefined> = {
   passwordUnknown: 'It is not known whether your password was changed. Sign in with the new password; if that fails, use the old one.',
 };
 
-export function SignInForm({ reason, othersMayBeSignedIn, initialUsername, created }: { reason: SignedOutReason; othersMayBeSignedIn?: boolean; initialUsername: string; created: boolean }) {
+interface Props {
+  title: string;
+  reason: SignedOutReason;
+  othersMayBeSignedIn?: boolean;
+  initialUsername: string;
+  /** The account was just created, but the sign-in after it failed. */
+  created: boolean;
+  signUpPath: string;
+}
+
+/** Signs in; the page around it decides what comes next. */
+export function SignInForm({ title, reason, othersMayBeSignedIn, initialUsername, created, signUpPath }: Props) {
   const { auth } = useServices();
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState('');
@@ -34,7 +45,7 @@ export function SignInForm({ reason, othersMayBeSignedIn, initialUsername, creat
           {othersMayBeSignedIn && ' Other browsers may still be signed in: after signing in, use “Sign out everywhere” on your account page.'}
         </div>
       )}
-      <Card title="Sign in to the Seller Centre">
+      <Card title={title}>
         <form className="stack" onSubmit={onSubmit}>
           <Field label="Username">
             <Input value={username} onChange={(e) => setUsername(e.target.value)} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required />
@@ -50,7 +61,11 @@ export function SignInForm({ reason, othersMayBeSignedIn, initialUsername, creat
       </Card>
       {reason !== 'expired' && (
         <p className="small muted">
-          No account yet? <Link to="/seller/sign-up">Create one</Link>.
+          {!created && (
+            <>
+              No account yet? <Link to={signUpPath}>Create one</Link>.
+            </>
+          )}
         </p>
       )}
     </div>

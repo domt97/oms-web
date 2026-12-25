@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountError, sellerView, type AuthState, type StaffUser } from '../../domain/auth';
+import { accountError, sessionView, type AuthState, type SessionUser } from '../../domain/auth';
+import { SessionUnavailable } from '../../shared/account/SessionUnavailable';
+import { SignInForm } from '../../shared/account/SignInForm';
+import { SignUpForm } from '../../shared/account/SignUpForm';
 import { retryLoadsAfterSignIn, useAction, useObservable } from '../../shared/lib/async';
 import { Link, matchPath, navigate, NavLink, Redirect, Routes, useLocation, type Route } from '../../shared/lib/router';
 import { useServices } from '../../shared/lib/services';
@@ -7,8 +10,6 @@ import { ChevronDown, ExternalIcon, StoreIcon, UserIcon } from '../../shared/ui/
 import { Button, Empty, ErrorBox, Loading, Wordmark } from '../../shared/ui/ui';
 import { Only, useMay } from './access';
 import { ChangePasswordPage } from './account/ChangePasswordPage';
-import { SignInForm } from './account/SignInForm';
-import { SignUpForm } from './account/SignUpForm';
 import { CollectionDetailPage } from './collections/CollectionDetailPage';
 import { CollectionsPage } from './collections/CollectionsPage';
 import { MerchantHomePage } from './merchants/MerchantHomePage';
@@ -63,7 +64,7 @@ const routes: Route[] = [
 export function SellerApp() {
   const { auth } = useServices();
   const state = useObservable(auth);
-  const view = sellerView(state);
+  const view = sessionView(state);
 
   // Another tab may have signed out, or signed in as someone else.
   useEffect(() => {
@@ -84,14 +85,7 @@ export function SellerApp() {
   return (
     <>
       {view.show === 'loading' && <Loading />}
-      {view.show === 'unavailable' && state.status === 'unavailable' && (
-        <div className="sf-auth stack">
-          <ErrorBox error={state.error} title="Cannot check whether you are signed in" />
-          <div>
-            <Button onClick={() => void auth.refresh()}>Try again</Button>
-          </div>
-        </div>
-      )}
+      {state.status === 'unavailable' && <SessionUnavailable error={state.error} />}
       {view.show === 'signIn' && state.status === 'signedOut' && <AccountForms state={state} />}
       {/* Expired: the pages stay mounted, unseen, so a half-filled form survives for the same user. */}
       {view.pagesOf && (
@@ -129,6 +123,8 @@ function AccountForms({ state }: { state: Extract<AuthState, { status: 'signedOu
     <main>
       {path === SIGN_UP && state.reason !== 'expired' ? (
         <SignUpForm
+          title="Create a Seller Centre account"
+          signInPath={SIGN_IN}
           onCreated={(username) => {
             setCreated(username);
             navigate(SIGN_IN);
@@ -137,6 +133,8 @@ function AccountForms({ state }: { state: Extract<AuthState, { status: 'signedOu
       ) : (
         <SignInForm
           key={created ?? ''}
+          title="Sign in to the Seller Centre"
+          signUpPath={SIGN_UP}
           reason={state.reason}
           othersMayBeSignedIn={state.othersMayBeSignedIn}
           initialUsername={created ?? state.heldUser?.displayName ?? ''}
@@ -147,7 +145,7 @@ function AccountForms({ state }: { state: Extract<AuthState, { status: 'signedOu
   );
 }
 
-function SellerPages({ user }: { user: StaffUser }) {
+function SellerPages({ user }: { user: SessionUser }) {
   const { merchantId } = useCurrentIds();
   return (
     <SellerDataProvider user={user} merchantId={merchantId}>

@@ -12,7 +12,7 @@ import { useCartChecks } from './useCartChecks';
 export function CartPage() {
   return (
     <RequireSignIn what="your cart">
-      <Cart />
+      {() => <Cart />}
     </RequireSignIn>
   );
 }

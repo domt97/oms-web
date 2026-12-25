@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { groupByShop, subtotal } from '../../../domain/cart';
 import { formatMoney } from '../../../domain/money';
-import { isValidPhone, type PaymentMethod } from '../../../domain/order';
-import { useAction, useObservable } from '../../../shared/lib/async';
+import { formatPhone, phoneProblem } from '../../../domain/customer';
+import type { PaymentMethod } from '../../../domain/order';
+import { useAction, useAsync, useObservable } from '../../../shared/lib/async';
 import { navigate, Redirect } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, ErrorBox, Field, Input, MockNotice, Textarea } from '../../../shared/ui/ui';
@@ -12,24 +13,27 @@ import { useCartChecks } from '../cart/useCartChecks';
 export function CheckoutPage() {
   return (
     <RequireSignIn what="checkout">
-      <Checkout />
+      {(user) => <Checkout userId={user.userId} />}
     </RequireSignIn>
   );
 }
 
-function Checkout() {
-  const { cart, orders, session } = useServices();
+function Checkout({ userId }: { userId: string }) {
+  const { cart, orders, profile } = useServices();
   const lines = useObservable(cart);
-  const customer = useObservable(session)!;
   const groups = groupByShop(lines);
   const { blocking, checking } = useCartChecks(lines);
-  const [recipient, setRecipient] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
+  // BR-USR-15: the profile fills in what the shopper has not touched, whenever it arrives. Without it the fields are empty.
+  const saved = useAsync(() => profile.get(userId), [profile, userId]).data;
+  const [typedRecipient, setRecipient] = useState<string>();
+  const [typedPhone, setPhone] = useState<string>();
+  const recipient = typedRecipient ?? saved?.name ?? '';
+  const phone = typedPhone ?? (saved ? formatPhone(saved.phone) : '');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [payment, setPayment] = useState<PaymentMethod>('COD');
   const place = useAction(orders.checkout);
-  const phoneInvalid = phone.trim() !== '' && !isValidPhone(phone);
+  const wrongPhone = phone.trim() ? phoneProblem(phone) : undefined;
   // After a successful placement the cart is empty: go to the orders page, not back to the cart.
   const placedRef = useRef(false);
 
@@ -37,7 +41,7 @@ function Checkout() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const placed = await place.run({ customerId: customer.id, lines, delivery: { recipient: recipient.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined }, payment });
+    const placed = await place.run({ customerId: userId, lines, delivery: { recipient: recipient.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined }, payment });
     if (placed) {
       placedRef.current = true;
       navigate(`/orders?placed=${placed.length}`, { replace: true });
@@ -63,10 +67,10 @@ function Checkout() {
                   <Input value={recipient} onChange={(e) => setRecipient(e.target.value)} autoComplete="name" required />
                 </Field>
                 <Field label="Phone">
-                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" required aria-invalid={phoneInvalid} />
+                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" required aria-invalid={!!wrongPhone} />
                 </Field>
               </div>
-              {phoneInvalid && <span className="sf-issue">Enter a valid Vietnamese phone number.</span>}
+              {wrongPhone && <span className="sf-issue">{wrongPhone}</span>}
               <Field label="Address">
                 <Input value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" placeholder="House number, street, ward, district, city" required />
               </Field>
@@ -111,7 +115,7 @@ function Checkout() {
               </div>
               <ErrorBox error={place.error} />
               {blocking && <span className="sf-issue">Some items need attention — go back to the cart.</span>}
-              <Button type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={blocking || checking || phoneInvalid}>
+              <Button type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={blocking || checking || !!wrongPhone}>
                 Place {groups.length > 1 ? `${groups.length} orders` : 'order'}
               </Button>
             </div>

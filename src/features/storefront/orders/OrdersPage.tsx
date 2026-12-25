@@ -11,7 +11,7 @@ import { shopPath } from '../components';
 export function OrdersPage() {
   return (
     <RequireSignIn what="your orders">
-      <Orders />
+      {() => <Orders />}
     </RequireSignIn>
   );
 }
@@ -62,7 +62,7 @@ function Orders() {
               ))}
               <div className="card-body row between">
                 <span className="small muted">
-                  {formatDateTime(o.createdAt)} · {o.payment === 'COD' ? 'Cash on delivery' : 'Online'} · to {o.delivery.address}
+                  {formatDateTime(o.createdAt)} · {o.payment === 'COD' ? 'Cash on delivery' : 'Online'}
                 </span>
                 <span>
                   Total <span className="price">{formatMoney(o.total)}</span>

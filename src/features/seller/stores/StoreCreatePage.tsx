@@ -6,13 +6,12 @@ import { navigate } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
 import { Button, Card, Checkbox, ErrorBox, Field, Input, PageHeader } from '../../../shared/ui/ui';
 import type { CreateStoreInput } from '../../../ports';
-import { useMerchant, useStaffUser } from '../membership';
+import { useMerchant } from '../membership';
 import { merchantBase, storeBase } from '../paths';
 import { BusinessHoursEditor, HoursProblems } from './storeShared';
 
 export function StoreCreatePage({ merchantId }: { merchantId: string }) {
   const { stores } = useServices();
-  const user = useStaffUser();
   const { reloadStores } = useMerchant();
   const mounted = useMounted();
   const [code, setCode] = useState('');
@@ -33,7 +32,6 @@ export function StoreCreatePage({ merchantId }: { merchantId: string }) {
     const s = await create.run({
       code: code.trim(),
       name: name.trim(),
-      ownerId: user.userId, // still required by the API (oms-workspace open question 31)
       email: email.trim() || undefined,
       phone: phone.trim() || undefined,
       address: { ...address, phone: phone.trim() || undefined },

@@ -1,9 +1,9 @@
-import { afterMe, PASSWORD_CHANGE_UNKNOWN, passwordFailure, senderNow, type AuthState, type MeAnswer, type PasswordChange, type SignedOutReason, type StaffUser } from '../../../domain/auth';
+import { afterMe, PASSWORD_CHANGE_UNKNOWN, passwordFailure, senderNow, type AuthState, type MeAnswer, type PasswordChange, type SignedOutReason, type SessionUser } from '../../../domain/auth';
 import { AppError, toAppError } from '../../../domain/errors';
 import type { AuthPort } from '../../../ports';
 import type { HttpClient, SessionHooks } from '../client';
 
-// The staff session through oms-gateway's /auth/** (oms-workspace, integration.md → REST — oms-gateway).
+// The session of shoppers and staff through oms-gateway's /auth/** (oms-workspace, integration.md → REST — oms-gateway).
 // Everything here lives in memory: nothing about the session goes to storage, the console or a URL.
 
 /**
@@ -83,7 +83,7 @@ export function createAuthAdapter(http: HttpClient, options: { channel?: AuthCha
       if (asking?.epoch !== epoch) {
         const mine: { epoch: number; answer: Promise<MeAnswer> } = {
           epoch,
-          answer: http.get<StaffUser>('/auth/me').then(
+          answer: http.get<SessionUser>('/auth/me').then(
             (u): MeAnswer => ({ kind: 'user', user: { userId: u.userId, displayName: u.displayName } }),
             (e: unknown): MeAnswer => (toAppError(e).status === 401 ? { kind: 'none' } : { kind: 'failed', error: toAppError(e) }),
           ),
@@ -123,7 +123,7 @@ export function createAuthAdapter(http: HttpClient, options: { channel?: AuthCha
     if (signal === 'change-end') foreignChanges[0]?.();
     else left = false;
     epoch++;
-    // A tab that never asked (the storefront) stays that way.
+    // A tab that has not asked yet will do so itself.
     if (state.status !== 'unknown') void askMe();
   });
 
@@ -137,10 +137,10 @@ export function createAuthAdapter(http: HttpClient, options: { channel?: AuthCha
       return () => listeners.delete(listener);
     },
     async refresh() {
-      await askMe();
+      return (await askMe()).kind !== 'failed';
     },
     async login(username, password) {
-      const u = await http.post<StaffUser>('/auth/login', { username, password });
+      const u = await http.post<SessionUser>('/auth/login', { username, password });
       left = false;
       enter({ status: 'signedIn', user: { userId: u.userId, displayName: u.displayName } });
       channel?.post('signed-in');

@@ -2,6 +2,7 @@ import { createAggregatingCatalog } from '../adapters/catalog/aggregatingCatalog
 import { createShopDirectory } from '../adapters/catalog/shopDirectory';
 import { createAuthAdapter, createAuthChannel } from '../adapters/http/auth/authService';
 import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
+import { createProfileAdapter } from '../adapters/http/customer/customerService';
 import { createInventoryAdapter, createShopperStockAdapter } from '../adapters/http/inventory/inventoryService';
 import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
@@ -15,14 +16,14 @@ import {
   createProductAdapter,
   createStoreAdapter,
 } from '../adapters/http/stores/storesService';
-import { createLocalCart, createLocalOrders, createLocalSession, createLocalWorkspace } from '../adapters/local/localAdapters';
+import { createLocalCart, createLocalOrders, createLocalWorkspace, forgetMockShoppers } from '../adapters/local/localAdapters';
 import { createStaticCategories } from '../adapters/static/categories';
 import type { Services } from '../ports';
 import type { AppConfig } from './config';
 
 /**
  * Composition root: the only place that knows which adapter implements which port.
- * Replacing a temporary adapter (catalog, cart, orders, session) is a change here and in adapters/ only.
+ * Replacing a temporary adapter (catalog, cart, orders) is a change here and in adapters/ only.
  */
 export function createServices(config: AppConfig): Services {
   const timeoutMs = config.httpTimeoutMs;
@@ -45,16 +46,16 @@ export function createServices(config: AppConfig): Services {
   });
   const catalog = createAggregatingCatalog({ directory, stores, products, stock: createShopperStockAdapter(http) });
 
-  const session = createLocalSession();
-  const cart = createLocalCart(session);
-  const orders = createLocalOrders(session, cart);
+  forgetMockShoppers();
+  const cart = createLocalCart(auth);
+  const orders = createLocalOrders(auth, cart);
 
   return {
     catalog,
     categories: createStaticCategories(),
     cart,
     orders,
-    session,
+    profile: createProfileAdapter(http, () => void auth.refresh()),
     auth,
     memberships: createMembershipAdapter(http),
     members: createMemberAdapter(http),
