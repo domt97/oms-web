@@ -28,7 +28,7 @@ become two deployables later (§9).
 | Categories | **Missing** (`categoryId` exists, no API) | Four static word lists looked up in product names (§4.1) |
 | Shopper identity | The same account and session as staff (BR-USR-14), oms-gateway `/auth/**`; the profile (name, phone) in customer-service `/v1/customer/me` (ADR 0010 in oms-workspace) | Sign-up, sign-in, account page (§6.5) |
 | Cart | cart-service `/v1/cart/me` (ADR 0011 in oms-workspace) | HTTP adapter (§6.6) |
-| Shopper's orders, payment, delivery quote | order-service has the store's side only; its checkout is switched off until the go-live gates | Local mock adapter, clearly labelled |
+| Shopper's orders, payment, delivery quote | order-service has the store's side and the delivery quotes; both the quotes and the checkout are switched off until the go-live gates | Local mock adapter, clearly labelled |
 | Staff identity, merchant membership | oms-gateway `/auth/**` (ADR 0009 in oms-workspace), stores-service memberships | Sign-in, sign-up, change password; the member's merchants and stores (§6.1) |
 
 ## 2. Layers and the dependency rule
