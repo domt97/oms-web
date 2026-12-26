@@ -72,6 +72,15 @@ describe('what the flags of the cart say (BR-CRT-03)', () => {
       assert.deepEqual(storeIssues(store({ flags: [flag] })), []);
     }
   });
+  it('an item with a broken price asks to be removed, and is no unknown fact that a new try could settle', () => {
+    const broken = line({ flags: ['PRICE_INVALID'], blocked: true });
+    assert.deepEqual(lineIssues(broken), [{ text: 'Cannot be ordered, please remove it', blocking: true }]);
+    assert.equal(hasUnknownFacts(cart({ stores: [store({ lines: [broken] })] })), false);
+    assert.deepEqual(texts({ flags: ['CURRENCY_MISMATCH', 'PRICE_INVALID'], blocked: true }), [
+      "Its price is not in the shop's currency",
+      'Cannot be ordered, please remove it',
+    ]);
+  });
   it('unknown facts are told once for the page and block nothing', () => {
     assert.equal(hasUnknownFacts(cart()), false);
     assert.equal(hasUnknownFacts(cart({ stores: [store({ flags: ['STORE_UNKNOWN'] })] })), true);

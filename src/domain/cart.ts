@@ -121,6 +121,8 @@ function lineText(line: CartLine, flag: string): string | undefined {
       return 'Not available';
     case 'CURRENCY_MISMATCH':
       return "Its price is not in the shop's currency";
+    case 'PRICE_INVALID': // its stored price is broken: waiting does not help (BR-CRT-08)
+      return 'Cannot be ordered, please remove it';
     case 'INSUFFICIENT_STOCK':
       return shortStock(line.availableQuantity);
     default:
