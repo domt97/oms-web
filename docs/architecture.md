@@ -246,6 +246,7 @@ storefront's `RequireSignIn` (convenience only: the server authorises).
   it is asked once a minute then, because the server counts every refusal.
 - One page of 50: the list is sorted by deadline, so the rest are less urgent and move up as orders are answered (if
   order-service's deadline job stands still, overdue orders fill it).
+- The customer's **note** of an item is shown under it, on every tab, as plain text. It may hold personal data: never log or store it.
 - **Accept and reject** are never repeated by themselves, except as in §6.1; pressing again is safe. After a 409 or without an
   answer the page reads the order and says what it is now. A failure is kept by the page, on every tab, until it is hidden; when its
   order leaves the waiting list the page reads the order until it knows how it ended. "Accept" stays available at 0:00: the server decides.
@@ -400,7 +401,7 @@ it → cart: the same user in a second browser changes a quantity, then focus th
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
-leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Members: three accounts; the owner invites a manager, the manager invites
+leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders, one item with an `order_lines.note` of 100 characters without spaces and with `<b>` (shown as text, wraps at 360 px, on all three tabs). Members: three accounts; the owner invites a manager, the manager invites
 staff, both accept; each sees only what its role allows; two invitations in a row; edit in two tabs (409); remove; revoke, then try the code. Stock: stop inventory-service while a change is on its way → the form
 locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form; the chart ends at the number on hand. Store menu: switch store with the mouse and with Tab, Enter and Escape, also as
 a member of more than 50 stores (More stores…). Product edit: change a price and save (version +1) → remove an option

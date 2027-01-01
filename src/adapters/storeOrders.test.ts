@@ -7,7 +7,7 @@ import { createStoreOrderAdapter, type StoreOrderResponse } from './http/orders/
 const dto: StoreOrderResponse = {
   id: 'o1', orderNumber: 'Q1-261223-001', status: 'PLACED', placedAt: '2026-12-23T03:00:00Z', confirmedAt: '2026-12-23T03:00:01Z', acceptDueAt: '2026-12-23T03:05:01Z',
   acceptedAt: null, promisedReadyAt: null, rejectReason: null, currency: 'VND', itemsTotal: 90000, deliveryFee: null,
-  lines: [{ sku: 'PHO-1', productName: 'Phở bò', skuName: null, quantity: 2, unitPrice: 45000, lineTotal: 90000 }],
+  lines: [{ sku: 'PHO-1', productName: 'Phở bò', skuName: null, quantity: 2, unitPrice: 45000, lineTotal: 90000, note: null }],
 };
 
 function setup(answer: () => Response) {
@@ -30,8 +30,14 @@ describe('store orders', () => {
     assert.deepEqual(page.items[0], {
       id: 'o1', orderNumber: 'Q1-261223-001', status: 'PLACED', placedAt: dto.placedAt, acceptDueAt: dto.acceptDueAt, acceptedAt: undefined, promisedReadyAt: undefined,
       rejectReason: undefined, currency: 'VND', itemsTotal: 90000,
-      lines: [{ sku: 'PHO-1', productName: 'Phở bò', skuName: undefined, quantity: 2, unitPrice: 45000, lineTotal: 90000 }],
+      lines: [{ sku: 'PHO-1', productName: 'Phở bò', skuName: undefined, quantity: 2, unitPrice: 45000, lineTotal: 90000, note: undefined }],
     });
+  });
+  it('carries the note of each item, as it was written', async () => {
+    const line = dto.lines[0]!;
+    const t = setup(json(200, { ...dto, lines: [{ ...line, note: 'ít đá, <b>không</b> hành' }, { ...line, sku: 'PHO-2' }] }));
+    const order = await t.orders.get('m1', 's1', 'o1');
+    assert.deepEqual(order.lines.map((l) => l.note), ['ít đá, <b>không</b> hành', undefined]);
   });
   it('reads, accepts and rejects one order', async () => {
     const t = setup(json(200, dto));
