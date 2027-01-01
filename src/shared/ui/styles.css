@@ -167,6 +167,7 @@ tr > :first-child { padding-left: 24px; }
 tr > :last-child { padding-right: 24px; }
 tbody tr:last-child td { border-bottom: 0; padding-bottom: 20px; }
 td a { font-weight: 600; }
+.order-note { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .card-body table tr > :first-child { padding-left: 0; }
 .card-body table tr > :last-child { padding-right: 0; }
