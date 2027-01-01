@@ -5,6 +5,7 @@ import { createCartAdapter } from '../adapters/http/cart/cartService';
 import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
 import { createProfileAdapter } from '../adapters/http/customer/customerService';
 import { createInventoryAdapter, createShopperStockAdapter } from '../adapters/http/inventory/inventoryService';
+import { createCheckoutAdapter } from '../adapters/http/checkout/checkoutService';
 import { createCustomerOrderAdapter } from '../adapters/http/orders/customerOrdersService';
 import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
@@ -20,7 +21,7 @@ import {
 } from '../adapters/http/stores/storesService';
 import { createLocalOrders, createLocalWorkspace, forgetOldShopperData } from '../adapters/local/localAdapters';
 import { createStaticCategories } from '../adapters/static/categories';
-import type { Services } from '../ports';
+import type { OrderPort, Services } from '../ports';
 import type { AppConfig } from './config';
 
 /**
@@ -51,14 +52,18 @@ export function createServices(config: AppConfig): Services {
   forgetOldShopperData();
   const userChanged = () => void auth.refresh();
   const cart = createCartAdapter(http, auth, userChanged);
-  const orders = createLocalOrders(auth, cart);
+  let demoOrders: OrderPort | undefined;
 
   return {
     catalog,
     categories: createStaticCategories(),
     cart,
-    orders,
+    // Made by the demo pages when they ask for it: with the real checkout nobody does.
+    get orders() {
+      return (demoOrders ??= createLocalOrders(auth, cart));
+    },
     customerOrders: createCustomerOrderAdapter(http, userChanged),
+    checkout: createCheckoutAdapter(http, userChanged),
     profile: createProfileAdapter(http, userChanged),
     auth,
     memberships: createMembershipAdapter(http),

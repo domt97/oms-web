@@ -59,7 +59,7 @@ function Cart({ userId }: { userId: string }) {
           {problem && <Notice tone="error">{problem}</Notice>}
           {locked && (
             <Notice>
-              <strong>Your order is being placed.</strong> Your cart cannot change until that is done.{' '}
+              <strong>Your order is being placed.</strong> Your cart cannot change until that is done. {realCheckout && <Link to="/checkout">See your order</Link>}{' '}
               <Button size="sm" loading={loading} onClick={reload}>
                 Check again
               </Button>
@@ -172,7 +172,7 @@ function Line({ store, line: l, locked, change, onQuantity, onRemove, note }: Li
           Remove
         </Button>
       </div>
-      <div className="price right">{change ? '…' : formatMoney(l.lineTotal, l.currency)}</div>
+      <div className="price right">{change?.removing || change?.quantity !== undefined ? '…' : formatMoney(l.lineTotal, l.currency)}</div>
       {note && (
         <div className="sf-note">
           <Field label="Note for the shop">

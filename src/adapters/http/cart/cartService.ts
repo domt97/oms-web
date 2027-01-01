@@ -52,6 +52,7 @@ interface CartResponse extends SummaryResponse {
   total: number | null;
   currency: string | null;
   checkoutBlocked: boolean;
+  pricesDigest?: string | null;
   closedCart: { cartId: string; closedAt: string; itemCount: number } | null;
 }
 
@@ -80,6 +81,7 @@ const toCart = (r: CartResponse): Cart => ({
   total: r.total ?? undefined,
   currency: r.currency ?? undefined,
   checkoutBlocked: r.checkoutBlocked,
+  pricesDigest: r.pricesDigest ?? undefined,
   closedCart: r.closedCart ? { closedAt: r.closedCart.closedAt, itemCount: r.closedCart.itemCount } : undefined,
 });
 

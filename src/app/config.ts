@@ -4,7 +4,7 @@ export interface AppConfig {
   storefrontShopsUrl: string;
   /** Demo only: also show stores created in the Seller Centre in this browser. Off for shared deployments. */
   storefrontDemo: boolean;
-  /** The real checkout. Being built: so far the note of an item in the cart and the real orders. Off until real orders may open. */
+  /** The real checkout and orders instead of the demo ones. Off until real orders may open. */
   realCheckout: boolean;
   /** HTTP timeout per request. */
   httpTimeoutMs: number;

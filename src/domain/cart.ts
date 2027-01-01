@@ -55,6 +55,8 @@ export interface Cart extends CartCount {
   total?: number;
   currency?: string;
   checkoutBlocked: boolean;
+  /** Opaque: which prices and quantities this answer shows. The checkout sends it back (BR-CRT-08). Missing while a price is not usable. */
+  pricesDigest?: string;
   /** The last cart was closed after 7 days without activity (BR-CRT-05). */
   closedCart?: { closedAt: string; itemCount: number };
 }
