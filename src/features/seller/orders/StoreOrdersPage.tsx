@@ -324,6 +324,7 @@ function OrderLines({ order }: { order: StoreOrder }) {
                   {l.productName}
                   {l.skuName && ` · ${l.skuName}`}
                   <div className="small muted mono">{l.sku}</div>
+                  {l.note && <div className="order-note">Note: {l.note}</div>}
                 </td>
                 <td className="right">{formatMoney(l.lineTotal, order.currency)}</td>
               </tr>

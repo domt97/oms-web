@@ -1,6 +1,6 @@
 import { AppError } from './errors';
 
-// An order as its store sees it (order-service). Never carries customer or delivery data (BR-ORD-17).
+// An order as its store sees it (order-service). No customer or delivery data (BR-ORD-17), except what the customer writes in an item's note (BR-CRT-09).
 
 export type StoreOrderList = 'PLACED' | 'ACCEPTED' | 'REJECTED';
 export type StaffRejectReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'STORE_CLOSING' | 'OTHER';
@@ -13,6 +13,8 @@ export interface StoreOrderLine {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** What the customer wrote for this item (BR-CRT-09). Free text, may hold personal data: shown as plain text, never logged or stored. */
+  note?: string;
 }
 
 /** BR-ORD-06, as far as a store sees it. The server may send one this build does not know. */
