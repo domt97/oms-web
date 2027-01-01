@@ -10,6 +10,8 @@ import { ACCOUNT, loginPath } from './account/afterSignIn';
 import { SignInPage } from './account/SignInPage';
 import { CartPage } from './cart/CartPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
+import { CustomerOrderPage } from './orders/CustomerOrderPage';
+import { CustomerOrdersPage } from './orders/CustomerOrdersPage';
 import { OrdersPage } from './orders/OrdersPage';
 import { ProductPage } from './product/ProductPage';
 import { ProductsPage } from './products/ProductsPage';
@@ -22,10 +24,15 @@ const routes: Route[] = [
   { path: '/product/:merchantId/:storeId/:productId', render: (p) => <ProductPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
   { path: '/cart', render: () => <CartPage /> },
   { path: '/checkout', render: () => <CheckoutPage /> },
-  { path: '/orders', render: () => <OrdersPage /> },
   { path: '/login', render: () => <SignInPage /> },
   { path: '/sign-up', render: () => <SignInPage signUp /> },
   { path: ACCOUNT, render: () => <AccountPage /> },
+];
+const demoRoutes: Route[] = [...routes, { path: '/orders', render: () => <OrdersPage /> }];
+const realRoutes: Route[] = [
+  ...routes,
+  { path: '/orders', render: () => <CustomerOrdersPage /> },
+  { path: '/orders/:orderId', render: (p) => <CustomerOrderPage orderId={p.orderId} /> },
 ];
 
 /** BR-USR-17: browsing counts as activity, reported at most this often. */
@@ -100,13 +107,14 @@ function useCartCount() {
 }
 
 export function StorefrontApp() {
+  const { flags } = useServices();
   useSessionWhileShopping();
   useCartCount();
   return (
     <div className="sf-app">
       <Header />
       <main className="container page" id="main">
-        <Routes routes={routes} fallback={<Empty>Page not found. <Link to="/">Back to the home page</Link>.</Empty>} />
+        <Routes routes={flags.realCheckout ? realRoutes : demoRoutes} fallback={<Empty>Page not found. <Link to="/">Back to the home page</Link>.</Empty>} />
       </main>
       <Footer />
     </div>

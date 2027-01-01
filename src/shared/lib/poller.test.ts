@@ -61,4 +61,22 @@ describe('polling', () => {
     t.poller.start();
     assert.equal(t.answers.length, 2);
   });
+  it('a round says whether another one follows; a start later begins again', async () => {
+    const rounds: string[] = [];
+    let waiting = 0;
+    const poller = createPoller<string>({
+      load: async () => 'done',
+      waitMs: (error, data) => (error === undefined && data === 'done' ? undefined : 1),
+      onData: (d) => rounds.push(d),
+      onError: () => {},
+      timers: { set: () => ++waiting, clear: () => {} },
+    });
+    poller.start();
+    await tick();
+    assert.deepEqual([rounds, waiting], [['done'], 0]);
+    poller.stop();
+    poller.start();
+    await tick();
+    assert.deepEqual(rounds, ['done', 'done']);
+  });
 });

@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ButtonHTMLAttributes, type ErrorInfo, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Component, useEffect, useRef, useState, type ButtonHTMLAttributes, type ErrorInfo, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import type { AppError } from '../../domain/errors';
 import { safeImageUrl } from '../../domain/catalog';
 import { shortId } from '../lib/format';
@@ -8,6 +8,7 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'danger' | 'ghost';
   size?: 'sm' | 'lg';
   loading?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 };
 
 export function Button({ variant, size, loading, className, children, disabled, type = 'button', ...rest }: BtnProps) {

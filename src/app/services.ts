@@ -5,6 +5,7 @@ import { createCartAdapter } from '../adapters/http/cart/cartService';
 import { createCsrfTokens, createHttpClient } from '../adapters/http/client';
 import { createProfileAdapter } from '../adapters/http/customer/customerService';
 import { createInventoryAdapter, createShopperStockAdapter } from '../adapters/http/inventory/inventoryService';
+import { createCustomerOrderAdapter } from '../adapters/http/orders/customerOrdersService';
 import { createStoreOrderAdapter } from '../adapters/http/orders/ordersService';
 import { createProductImportAdapter } from '../adapters/http/productImport';
 import { createPresignedUploader } from '../adapters/http/s3/uploader';
@@ -57,6 +58,7 @@ export function createServices(config: AppConfig): Services {
     categories: createStaticCategories(),
     cart,
     orders,
+    customerOrders: createCustomerOrderAdapter(http, userChanged),
     profile: createProfileAdapter(http, userChanged),
     auth,
     memberships: createMembershipAdapter(http),
