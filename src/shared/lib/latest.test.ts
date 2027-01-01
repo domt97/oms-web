@@ -5,7 +5,7 @@ import { createLatestSender } from './latest';
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 function setup() {
-  let timer: { run: () => void } | undefined;
+  let timer: { run: () => void; ms: number } | undefined;
   const calls: Array<{ value: number; answer: (r: string) => void; fail: (e: unknown) => void }> = [];
   const done: string[] = [];
   const errors: unknown[] = [];
@@ -14,7 +14,7 @@ function setup() {
     send: (value) => new Promise((answer, fail) => calls.push({ value, answer, fail })),
     onDone: (r) => done.push(r),
     onError: (e) => errors.push(e),
-    timers: { set: (run) => (timer = { run }), clear: () => (timer = undefined) },
+    timers: { set: (run, ms) => (timer = { run, ms }), clear: () => (timer = undefined) },
   });
   /** The waiting time is over. */
   const elapse = () => {
@@ -22,7 +22,7 @@ function setup() {
     timer = undefined;
     t?.run();
   };
-  return { sender, calls, done, errors, elapse, sent: () => calls.map((c) => c.value) };
+  return { sender, calls, done, errors, elapse, waits: () => timer?.ms, sent: () => calls.map((c) => c.value) };
 }
 
 describe('the last of many values', () => {
@@ -32,6 +32,13 @@ describe('the last of many values', () => {
     assert.deepEqual(t.sent(), []);
     t.elapse();
     assert.deepEqual(t.sent(), [6]);
+  });
+  it('a value may wait another time than usual', () => {
+    const t = setup();
+    t.sender.push(2, 1000);
+    assert.equal(t.waits(), 1000);
+    t.sender.push(3);
+    assert.equal(t.waits(), 400);
   });
   it('never two calls at once; the outcome of an overtaken value is not told', async () => {
     const t = setup();

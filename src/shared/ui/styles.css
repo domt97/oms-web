@@ -315,6 +315,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sf-line { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--border); }
 .sf-line:last-child { border-bottom: 0; }
 .sf-line .thumb { width: 88px; }
+.sf-note { grid-column: 2 / -1; }
 .sf-issue { font-size: 14px; font-weight: 600; color: var(--danger); }
 .sf-issue.info { color: var(--warn); }
 .sf-summary { position: sticky; top: 96px; }
@@ -353,7 +354,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .sf-line { grid-template-columns: 72px minmax(0, 1fr); padding: 16px 18px; }
   .sf-line .thumb { width: 72px; }
   .sf-line .btn { padding: 0 8px; }
-  .sf-line > :nth-child(3), .sf-line > :nth-child(4) { grid-column: 2; }
+  .sf-line > :nth-child(3), .sf-line > :nth-child(4), .sf-note { grid-column: 2; }
   .sf-cart-shop > header { padding: 18px 18px 4px; }
   .sf-footer .container { grid-template-columns: minmax(0, 1fr); }
 }

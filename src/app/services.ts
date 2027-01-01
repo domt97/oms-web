@@ -70,6 +70,6 @@ export function createServices(config: AppConfig): Services {
     collections,
     inventory,
     workspace,
-    flags: { demo: config.storefrontDemo },
+    flags: { demo: config.storefrontDemo, realCheckout: config.realCheckout },
   };
 }

@@ -19,6 +19,8 @@ export interface CartLine {
   currency: string;
   lineTotal: number;
   priceWhenAdded: number;
+  /** The shopper's own text for this item (BR-CRT-09). May hold personal data: never logged or stored. */
+  note?: string;
   /** Only from 0 to 5 (BR-CAT-04). */
   availableQuantity?: number;
   flags: string[];
@@ -45,6 +47,8 @@ export interface CartCount {
 }
 
 export interface Cart extends CartCount {
+  /** CHECKING_OUT: an order is being placed from it, and it cannot change. Missing without a cart. */
+  status?: string;
   lineCount: number;
   stores: CartStore[];
   /** Both missing for an empty cart and for several currencies. */
@@ -72,6 +76,8 @@ export interface AddedLine {
 
 /** BR-CRT-02. */
 export const MAX_LINE_QUANTITY = 99;
+/** BR-CRT-09, in Unicode characters as the server counts them. */
+export const MAX_NOTE_LENGTH = 100;
 /** BR-CRT-07. */
 const MAX_LINES = 100;
 const MAX_STORES = 10;
@@ -199,6 +205,71 @@ export function needsReload(shown: CartCount | undefined, count: CartCount | und
   return shown.cartId !== count.cartId || versionOf(count) > versionOf(shown);
 }
 
+export const isBeingOrdered = (cart: Cart) => cart.status === 'CHECKING_OUT';
+
+// ---------------- changes of a line ----------------
+
+/** What the shopper changed on a line and the cart shown does not have yet. `note`: as typed. */
+export interface LineEdit {
+  quantity?: number;
+  note?: string;
+}
+
+/** One call for both, because the server always wants the quantity. Without `note` it keeps the one it has; an empty one removes it. */
+export interface LineUpdate {
+  quantity: number;
+  note?: string;
+}
+
+/** An edit on its way to the server, until the cart shown has it. */
+export interface LineChange extends LineEdit {
+  removing?: boolean;
+  /** The state all of it was answered with. */
+  saved?: CartCount;
+  /** The same for the quantity alone: the note is too long and has to wait. */
+  savedQuantity?: CartCount;
+}
+
+const typedNote = (note: string) => note.trim();
+export const noteLength = (note: string) => [...typedNote(note)].length;
+export const isNoteTooLong = (note: string) => noteLength(note) > MAX_NOTE_LENGTH;
+
+/** What of an edit can be sent: a note that is too long stays behind, and alone it gives nothing to send. */
+export function sendable({ quantity, note }: LineEdit): LineEdit | undefined {
+  const text = note === undefined || isNoteTooLong(note) ? undefined : typedNote(note);
+  return quantity === undefined && text === undefined ? undefined : { quantity, note: text };
+}
+
+/** Did `sent` carry all of the edit? Not when the shopper went on typing meanwhile. */
+function hasSent(edit: LineEdit, sent: LineUpdate): boolean {
+  return (edit.quantity === undefined || edit.quantity === sent.quantity) && (edit.note === undefined || typedNote(edit.note) === sent.note);
+}
+
+/** The change after `sent` was answered with `state`. */
+export function afterAnswer(change: LineChange, sent: LineUpdate, state: CartCount): LineChange {
+  if (change.removing) return change;
+  if (hasSent(change, sent)) return { ...change, saved: state };
+  return change.quantity === sent.quantity ? { ...change, savedQuantity: state } : change;
+}
+
+/** What of a change the cart shown does not have yet; undefined: nothing. */
+export function openPart(change: LineChange, shown: CartCount | undefined): LineChange | undefined {
+  const reached = (state: CartCount | undefined) => shown !== undefined && state !== undefined && hasReached(shown, state);
+  if (reached(change.saved)) return undefined;
+  return reached(change.savedQuantity) ? { ...change, quantity: undefined } : change;
+}
+
+/** The changes "Check out" has to wait for. Not those of a line that has gone elsewhere: nobody could finish them any more. */
+export function openChanges(changes: Record<string, LineChange>, shown: Cart | undefined): LineChange[] {
+  const lines = new Set(shown?.stores.flatMap((s) => s.lines.map((l) => l.lineId)));
+  return Object.entries(changes).flatMap(([lineId, c]) => (lines.has(lineId) ? (openPart(c, shown) ?? []) : []));
+}
+
+/** The text in the field. What was typed stays as it is once it is saved (a space at the end), until the cart has another note. */
+export function noteInField(typed: string | undefined, isOpen: boolean, saved: string | undefined): string {
+  return typed !== undefined && (isOpen || typedNote(typed) === (saved ?? '')) ? typed : (saved ?? '');
+}
+
 // ---------------- one press of "Add" counts once ----------------
 
 /** An add that is not settled. The server counts its key once. */
@@ -211,7 +282,7 @@ export interface OpenAdd {
 }
 
 /** Answers given after the key was looked at, or that this content always gets: the add is settled, nothing is on its way. */
-const SETTLES_ADD = new Set(['ITEM_NOT_FOUND', 'CART_FULL', 'CART_STORES_FULL', 'IDEMPOTENCY_KEY_REUSED', 'VALIDATION_FAILED']);
+const SETTLES_ADD = new Set(['ITEM_NOT_FOUND', 'CHECKOUT_IN_PROGRESS', 'CART_FULL', 'CART_STORES_FULL', 'IDEMPOTENCY_KEY_REUSED', 'VALIDATION_FAILED']);
 
 const sameItem = (a: CartItem, b: CartItem) =>
   a.merchantId === b.merchantId && a.storeId === b.storeId && a.productId === b.productId && a.sku === b.sku && a.quantity === b.quantity;
@@ -247,6 +318,8 @@ export function addError(e: AppError, open: OpenAdd | undefined): string {
       return 'Someone else has signed in in this browser. Nothing was added.';
     case 'ITEM_NOT_FOUND':
       return 'The shop does not sell this item any more. Nothing was added.';
+    case 'CHECKOUT_IN_PROGRESS':
+      return 'Your last order is still being placed. Nothing was added. Try again in a moment.';
     case 'CART_FULL':
       return `Your cart has ${MAX_LINES} different items, the most it can hold. Remove one first.`;
     case 'CART_STORES_FULL':
@@ -264,7 +337,8 @@ export function addError(e: AppError, open: OpenAdd | undefined): string {
 export function changeError(e: AppError): string {
   if (e.code === 'LINE_NOT_FOUND') return 'This item is no longer in your cart.';
   if (e.code === SIGNED_IN_USER_CHANGED) return 'Someone else has signed in in this browser. Nothing was changed.';
-  if (noAnswer(e)) return 'It is not known whether your change was saved. Check the quantity below.';
+  if (e.code === 'CHECKOUT_IN_PROGRESS') return 'Your order is being placed. Nothing was changed.';
+  if (noAnswer(e)) return 'It is not known whether your change was saved. Check the item below.';
   return serverText(e);
 }
 

@@ -39,9 +39,9 @@ interface Call {
 }
 const short = (over: Record<string, unknown> = {}) => ({ customerId: 'u1', cartId: 'c1', version: 1, itemCount: 2, lineCount: 1, ...over });
 const none = { customerId: 'u1', cartId: null, version: null, itemCount: 0, lineCount: 0 };
-const emptyCart = { ...none, stores: [], total: null, currency: null, checkoutBlocked: false, closedCart: null };
+const emptyCart = { ...none, status: null, stores: [], total: null, currency: null, checkoutBlocked: false, closedCart: null };
 const lineAnswer = (over: Record<string, unknown> = {}) => ({
-  lineId: 'l1', productId: 'p1', sku: 'TEA', productName: 'Tea', skuName: null, thumbnailUrl: null, quantity: 2, price: 35000, currency: 'VND', lineTotal: 70000, priceWhenAdded: 30000, availableQuantity: null, flags: ['PRICE_CHANGED'], blocked: false, ...over,
+  lineId: 'l1', productId: 'p1', sku: 'TEA', productName: 'Tea', skuName: null, thumbnailUrl: null, quantity: 2, note: null, price: 35000, currency: 'VND', lineTotal: 70000, priceWhenAdded: 30000, availableQuantity: null, flags: ['PRICE_CHANGED'], blocked: false, ...over,
 });
 
 /** Every call waits until the test answers it. */
@@ -72,7 +72,8 @@ describe('the cart on the server', () => {
     const loading = t.cart.load('u1');
     t.calls[0].answer(200, {
       ...short(),
-      stores: [{ merchantId: 'm1', storeId: 's1', storeName: 'Shop', flags: ['STORE_CLOSED'], blocked: true, currency: 'VND', subtotal: 70000, lines: [lineAnswer({ availableQuantity: 0 }), lineAnswer({ lineId: 'l2' })] }],
+      status: 'CHECKING_OUT',
+      stores: [{ merchantId: 'm1', storeId: 's1', storeName: 'Shop', flags: ['STORE_CLOSED'], blocked: true, currency: 'VND', subtotal: 70000, lines: [lineAnswer({ availableQuantity: 0 }), lineAnswer({ lineId: 'l2', note: '<b>ít</b> đá' })] }],
       total: 70000,
       currency: 'VND',
       checkoutBlocked: true,
@@ -84,12 +85,14 @@ describe('the cart on the server', () => {
     assert.deepEqual([c.stores[0].flags, c.stores[0].blocked, c.stores[0].subtotal], [['STORE_CLOSED'], true, 70000]);
     assert.deepEqual(c.stores[0].lines.map((l) => l.availableQuantity), [0, undefined], '0 is a number, not "unknown"');
     assert.equal(c.stores[0].lines[0].skuName, undefined);
+    assert.deepEqual(c.stores[0].lines.map((l) => l.note), [undefined, '<b>ít</b> đá']);
+    assert.equal(c.status, 'CHECKING_OUT');
   });
   it('maps an empty cart and one closed after 7 days', async () => {
     const t = setup();
     const first = t.cart.load('u1');
     t.calls[0].answer(200, emptyCart);
-    assert.deepEqual(await first, { cartId: undefined, version: undefined, itemCount: 0, lineCount: 0, stores: [], total: undefined, currency: undefined, checkoutBlocked: false, closedCart: undefined });
+    assert.deepEqual(await first, { cartId: undefined, version: undefined, itemCount: 0, status: undefined, lineCount: 0, stores: [], total: undefined, currency: undefined, checkoutBlocked: false, closedCart: undefined });
     const second = t.cart.load('u1');
     t.calls[1].answer(200, { ...emptyCart, closedCart: { cartId: 'c0', closedAt: '2026-12-01T00:00:00Z', itemCount: 3 } });
     assert.deepEqual((await second).closedCart, { closedAt: '2026-12-01T00:00:00Z', itemCount: 3 });
@@ -99,7 +102,7 @@ describe('the cart on the server', () => {
     const add = t.cart.add('u1', tea, 'key-1');
     t.calls[0].answer(200, { ...short(), line: { lineId: 'l1', quantity: 99, atMaximum: true } });
     assert.deepEqual(await add, { quantity: 99, atMaximum: true });
-    const set = t.cart.setQuantity('u1', 'l1', 3);
+    const set = t.cart.updateLine('u1', 'l1', { quantity: 3 });
     t.calls[1].answer(200, { ...short({ version: 2, itemCount: 3 }), line: { lineId: 'l1', quantity: 3, atMaximum: false } });
     assert.deepEqual(await set, { cartId: 'c1', version: 2, itemCount: 3 });
     const remove = t.cart.remove('u1', 'l1');
@@ -116,6 +119,15 @@ describe('the cart on the server', () => {
     ]);
     assert.ok(t.calls.every((c) => c.headers.get('X-Expected-User') === 'u1'));
     assert.deepEqual(t.calls.map((c) => c.headers.get('Idempotency-Key')), ['key-1', null, null, null]);
+  });
+  it('sends the note only when there is one to change; an empty one removes it', async () => {
+    const t = setup();
+    for (const update of [{ quantity: 3 }, { quantity: 3, note: undefined }, { quantity: 3, note: 'ít đá' }, { quantity: 3, note: '' }]) {
+      const saving = t.cart.updateLine('u1', 'l1', update);
+      t.calls.at(-1)!.answer(200, { ...short({ version: 2 }), line: null });
+      await saving;
+    }
+    assert.deepEqual(t.calls.map((c) => c.body), [{ quantity: 3 }, { quantity: 3 }, { quantity: 3, note: 'ít đá' }, { quantity: 3, note: '' }]);
   });
   it('an add repeated for the CSRF token keeps its key and its user', async () => {
     const t = setup();
@@ -165,7 +177,7 @@ describe('the number on the cart icon', () => {
     assert.equal(await asked, true);
     assert.deepEqual(t.cart.get(), { cartId: 'c1', version: 1, itemCount: 2 });
     assert.equal(t.cart.get(), t.cart.get(), 'the same object, or React renders for ever');
-    const set = t.cart.setQuantity('u1', 'l1', 5);
+    const set = t.cart.updateLine('u1', 'l1', { quantity: 5 });
     t.calls[1].answer(200, { ...short({ version: 2, itemCount: 5 }), line: null });
     await set;
     assert.equal(t.cart.get()?.itemCount, 5);
@@ -174,7 +186,7 @@ describe('the number on the cart icon', () => {
   it('a late answer about an older version changes nothing', async () => {
     const t = setup();
     const slow = t.cart.refreshCount();
-    const set = t.cart.setQuantity('u1', 'l1', 5);
+    const set = t.cart.updateLine('u1', 'l1', { quantity: 5 });
     t.calls[1].answer(200, { ...short({ version: 2, itemCount: 5 }), line: null });
     await set;
     t.calls[0].answer(200, short());
