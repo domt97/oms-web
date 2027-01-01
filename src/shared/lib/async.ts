@@ -3,6 +3,7 @@ import { toAppError, type AppError } from '../../domain/errors';
 import type { Observable } from '../../ports';
 import { pagedView, type MorePages } from './keyset';
 import { createPoller, type Poller } from './poller';
+import { createWatcher, type Watcher } from './watcher';
 
 // Data hooks (ADR 0001). Swap for TanStack Query when caching/invalidation across pages is needed.
 
@@ -45,6 +46,11 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList, enable
   }, [...deps, tick, enabled]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  useRetryAfterSignIn(error, reload);
+  return { data, error, loading, reload, setData };
+}
+
+function useRetryAfterSignIn(error: AppError | undefined, reload: () => void) {
   const sessionEnded = error?.code === 'UNAUTHENTICATED';
   useEffect(() => {
     if (!sessionEnded) return;
@@ -53,7 +59,6 @@ export function useAsync<T>(load: () => Promise<T>, deps: DependencyList, enable
       failedLoads.delete(reload);
     };
   }, [sessionEnded, reload]);
-  return { data, error, loading, reload, setData };
 }
 
 export interface PagedState<T> {
@@ -141,6 +146,49 @@ export function usePolling<T>(load: () => Promise<T>, { of, everyMs, notFoundMs,
   const refresh = useCallback(() => poller.current?.refresh(), []);
   const mine = state.of === of;
   return { data: mine ? state.data : undefined, error: mine ? state.error : undefined, refresh };
+}
+
+export interface WatchState<T> {
+  data: T | undefined;
+  /** The last round failed. `data` is then the older answer, except after a 404. */
+  error: AppError | undefined;
+  /** A round the user asked for is running. */
+  refreshing: boolean;
+  refresh: () => void;
+  /** See `Watcher`. For the thing watched now: a page that changes `of` while a write runs must not call it. */
+  settle: (data: T) => void;
+}
+
+/** `createWatcher` for a page: starts again whenever the tab is shown. `of` names the thing loaded: data of another one is never shown. */
+export function useWatch<T>(load: () => Promise<T>, { of, waitMs }: { of: string; waitMs: (newest: T | undefined, watchedForMs: number) => number | undefined }): WatchState<T> {
+  const [state, setState] = useState<{ of: string; data?: T; error?: AppError; refreshing?: boolean }>({ of });
+  const latest = useRef({ load, waitMs });
+  latest.current = { load, waitMs };
+  const watcher = useRef<Watcher<T>>(undefined);
+  useEffect(() => {
+    const w = createWatcher<T>({
+      load: () => latest.current.load(),
+      waitMs: (newest, watchedFor) => latest.current.waitMs(newest, watchedFor),
+      onData: (data) => setState({ of, data }),
+      onError: (error) => setState((s) => ({ of, error, data: s.of === of && !error.isNotFound ? s.data : undefined })),
+      isVisible: () => document.visibilityState === 'visible',
+      now: () => performance.now(),
+    });
+    watcher.current = w;
+    w.restart();
+    document.addEventListener('visibilitychange', w.restart);
+    return () => {
+      document.removeEventListener('visibilitychange', w.restart);
+      w.stop();
+    };
+  }, [of]);
+  const refresh = useCallback(() => {
+    if (watcher.current?.restart()) setState((s) => ({ ...s, refreshing: true }));
+  }, []);
+  useRetryAfterSignIn(state.error, refresh);
+  const settle = useCallback((data: T) => watcher.current?.settle(data), []);
+  const mine = state.of === of;
+  return { data: mine ? state.data : undefined, error: mine ? state.error : undefined, refreshing: mine && !!state.refreshing, refresh, settle };
 }
 
 /** False once the page is gone: a write that finishes later must not navigate somebody else's screen. */

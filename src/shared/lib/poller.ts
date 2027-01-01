@@ -6,7 +6,7 @@ export interface Poller {
   refresh(): void;
 }
 
-interface Timers {
+export interface Timers {
   set(run: () => void, ms: number): unknown;
   clear(timer: unknown): void;
 }
@@ -14,7 +14,7 @@ interface Timers {
 const browserTimers: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) };
 
 /** Loads, waits after the answer (or failure), loads again. Timed rounds never overlap; a refresh replaces the running one. */
-export function createPoller<T>(options: { load: () => Promise<T>; /** How long to wait; gets the error of a failed round. */ waitMs: (error?: unknown) => number; onData: (data: T) => void; onError: (e: unknown) => void; timers?: Timers }): Poller {
+export function createPoller<T>(options: { load: () => Promise<T>; /** How long to wait after a round, from its error or its data; undefined: no round by itself. */ waitMs: (error?: unknown, data?: T) => number | undefined; onData: (data: T) => void; onError: (e: unknown) => void; timers?: Timers }): Poller {
   const timers = options.timers ?? browserTimers;
   let running = false;
   let round = 0;
@@ -24,14 +24,17 @@ export function createPoller<T>(options: { load: () => Promise<T>; /** How long 
     timers.clear(timer);
     const mine = ++round;
     let failure: unknown;
+    let data: T | undefined;
     try {
-      const data = await options.load();
+      data = await options.load();
       if (mine === round) options.onData(data);
     } catch (e) {
       failure = e;
       if (mine === round) options.onError(e);
     }
-    if (mine === round) timer = timers.set(() => void run(), options.waitMs(failure));
+    if (mine !== round) return;
+    const wait = options.waitMs(failure, data);
+    if (wait !== undefined) timer = timers.set(() => void run(), wait);
   };
 
   return {

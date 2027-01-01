@@ -4,6 +4,7 @@
 import type { AddedLine, Cart, CartCount, CartItem, LineUpdate } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Profile, ProfileDetails } from '../domain/customer';
+import type { CustomerOrder } from '../domain/customerOrder';
 import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
 import type { StockChange } from '../domain/stockAdjustment';
 import type { AuthState, PasswordChange } from '../domain/auth';
@@ -92,6 +93,19 @@ export interface CartPort extends Observable<CartCount | undefined> {
   clear(userId: string, cartId: string, version: number): Promise<void>;
 }
 
+/**
+ * The signed-in customer's own orders at the shops. `userId` is the user the page was loaded for: when someone else is signed in by now,
+ * every call rejects with SIGNED_IN_USER_CHANGED and gives or changes nothing.
+ */
+export interface CustomerOrderPort {
+  /** Newest first, one entry per shop of a checkout, without the delivery details. */
+  list(userId: string, after?: string): Promise<{ items: CustomerOrder[]; next?: string }>;
+  get(userId: string, orderId: string): Promise<CustomerOrder>;
+  /** 409 when the shop has decided; may be sent again. */
+  cancel(userId: string, orderId: string): Promise<CustomerOrder>;
+}
+
+/** Demo orders of this browser. */
 export interface OrderPort extends Observable<Order[]> {
   /** Empties the cart that is shown, then places one order per store (BR-ORD-01). Orders of the signed-in customer only. */
   checkout(req: CheckoutRequest): Promise<Order[]>;
@@ -278,6 +292,7 @@ export interface Services {
   categories: CategoryPort;
   cart: CartPort;
   orders: OrderPort;
+  customerOrders: CustomerOrderPort;
   profile: ProfilePort;
   auth: AuthPort;
   memberships: MembershipPort;
@@ -299,6 +314,6 @@ export interface Services {
 export interface FeatureFlags {
   /** Demo deployment: the storefront also lists same-browser Seller Centre stores. */
   demo: boolean;
-  /** The real checkout. Being built: so far only the note of an item in the cart, which a demo order would not carry to a shop. */
+  /** The real checkout. Being built: so far the note of an item in the cart, which a demo order would not carry to a shop, and the real orders instead of the demo ones. */
   realCheckout: boolean;
 }

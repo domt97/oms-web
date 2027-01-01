@@ -316,6 +316,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sf-line:last-child { border-bottom: 0; }
 .sf-line .thumb { width: 88px; }
 .sf-note { grid-column: 2 / -1; }
+.sf-order-note { overflow-wrap: anywhere; }
 .sf-issue { font-size: 14px; font-weight: 600; color: var(--danger); }
 .sf-issue.info { color: var(--warn); }
 .sf-summary { position: sticky; top: 96px; }
