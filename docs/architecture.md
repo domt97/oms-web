@@ -331,7 +331,14 @@ Prices, totals, stock and flags are the server's; the browser stores nothing of 
 - **The cart page loads again** when that number names a newer cart than the one shown (`needsReload`): its own changes, another tab, another device. Once per
   state, so a service that is down is not asked again and again; then "Try again". Also once when the same user is back after the session ended.
 - **Quantity:** the number changes at once; one call goes out 400 ms after the last press, one at a time per line and open page, with the last value (`shared/lib/latest.ts`).
-  "Remove" drops a value that waits. Leaving the page sends it; the end of the session drops it. "Check out" waits for all of it.
+  "Remove" drops a value that waits. Going to another page of the app sends it; closing or reloading the tab may lose it; the end of the session drops it. "Check out" waits for all of it.
+- **Note of an item** (BR-CRT-09; only with `VITE_REAL_CHECKOUT`, because a demo order reaches no shop): saved 1 s after the last key and when the field is left. One sender
+  per line carries quantity and note, with everything of the line that is not saved yet. An answer settles only what was sent: what is typed meanwhile stays. A note of more
+  than 100 characters is not cut (that breaks typing Vietnamese) but not sent either, and "Check out" waits; the quantity does not. After a failed save the page shows
+  the server's cart and the typed text is gone, also a too long one on the same line.
+  The server always wants the quantity, so a note goes out with the one shown at that moment: a change on another device that this page has not loaded yet is overwritten.
+- **While an order is being placed** (`status` `CHECKING_OUT`, or 409 `CHECKOUT_IN_PROGRESS`) the page says so and quantity, note, "Remove" and "Check out" are off.
+  "Check again" loads the cart; so does showing the tab again once the order is decided (another cart, or a newer version).
 - **Add:** one key per press, in memory. After an answer that does not settle the add, pressing again for the same item and quantity sends the same key; anything else, or
   leaving the page, takes a new one, so the first may have been added too: the cart shows it.
 - **Checkout (demo):** all checks, then the cart is emptied with the id and version that are shown (409 `CART_CHANGED`: nothing is ordered), then the orders are written
@@ -368,7 +375,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 - **Responsive**: 16 px gutters, no horizontal page scroll at 360–390 px (wide tables scroll inside their card).
 - **i18n**: English strings in components; extract to a message catalog when a second language is needed.
 - **Config** (`app/config.ts`, `.env.example`): `VITE_STOREFRONT_SHOPS_URL`,
-  `VITE_STOREFRONT_DEMO`, `VITE_HTTP_TIMEOUT_MS`.
+  `VITE_STOREFRONT_DEMO`, `VITE_HTTP_TIMEOUT_MS`, `VITE_REAL_CHECKOUT` (default off; being built: so far only the note of an item).
 
 ## 8. Testing
 
@@ -378,7 +385,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 | Adapters | DTO → domain mapping on fixtures shaped like the Java DTOs; HTTP client (4xx text, 5xx masking, request id, network errors); import upload (exact size, file-name-only import body, presigned PUT with exactly the signed headers, error messages without the URL, never importing after a failed upload); catalog aggregation (caps, concurrency, status filter, partial failure, dedupe, stock exposure); inventory 404 = no record for shoppers, other errors = unknown; category words (whole words, accents) | `npm test` |
 | Session | state after `/auth/me`, guard, 401 policy (repeat, other user, expired, outage, no loop), CSRF, password-change outcomes, several tabs, late answers, texts, nothing in storage; workspace migration | `npm test` |
 | Shoppers | what each session state allows, where a sign-in leads, activity (at most every 5 minutes, one at a time, none by itself), phone and name rules, outcomes of a failed save, another user's profile never given, `X-Expected-User` also on a CSRF repeat | `npm test` |
-| Cart | texts of all flags and of an unknown one, no number above 5, which count is newer (overlapping calls too), when the page loads again, when an add keeps its key, late answers, another user's cart never given; quantity sender with a fake clock; demo checkout: order of the steps, lost answer, user changes meanwhile, no contact data in storage, old carts removed | `npm test` |
+| Cart | texts of all flags and of an unknown one, no number above 5, which count is newer (overlapping calls too), when the page loads again, when an add keeps its key, late answers, another user's cart never given; quantity and note sender with a fake clock; what of an edit is sent and settled; demo checkout: order of the steps, lost answer, user changes meanwhile, no contact data in storage, old carts removed | `npm test` |
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list, later and unknown statuses; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Stock changes | when a key is kept or renewed (every state and answer, repeats refused for each reason, late answers), one call per inventory, what is asked before leaving; paths, header, body, cursor; the key on a CSRF repeat | `npm test` |
@@ -396,7 +403,7 @@ user's URL, failed loads run again) and of the account page, the React wiring of
 against the dev stack: open `/seller` → create an account → sign in → register merchant → create store → create product → stock appears (Refresh) → receive stock
 → storefront home shows shop + product → filter by category, price and shop, then Back (also right after moving a slider) → add to cart (sign-in form → create an account → name and phone, or Not now → back on the product) → add to cart → write off stock in the Seller Centre → cart flags
 the line → fix → checkout creates one order per shop, name and phone filled in. Shopper: edit the profile in two tabs (409: Save mine, Use the saved ones) → delete it in one, save in the other → stop customer-service and save (not known; Save again) → start
-it → cart: the same user in a second browser changes a quantity, then focus the first → change it in another tab while the checkout is open, then place (refused, nothing ordered) → stop cart-service: + and "Add to cart" say not known; start it and add again (counts once) → delete the session in Redis, press + (sign-in form; afterwards the server's quantity) → set `carts.last_activity_at` back by 8 days (closed, with the number of items) → sign in as someone else in the other tab → "Add to cart" right after a reload → sign out (the Seller Centre too). Session: two tabs, change the password in one while the other has a half-filled form (it stays) → delete the
+it → cart: the same user in a second browser changes a quantity, then focus the first → change it in another tab while the checkout is open, then place (refused, nothing ordered) → stop cart-service: + and "Add to cart" say not known; start it and add again (counts once) → delete the session in Redis, press + (sign-in form; afterwards the server's quantity) → set `carts.last_activity_at` back by 8 days (closed, with the number of items) → with `VITE_REAL_CHECKOUT=true` a note: type with Telex, pause after a space and type on (nothing is lost), press + at once after typing, paste 120 characters, empty it, leave the page while typing, reload, paste 120 characters and remove the item in another tab ("Check out" is free again) → set `carts.status` to `CHECKING_OUT` (everything off; back → Check again) → sign in as someone else in the other tab → "Add to cart" right after a reload → sign out (the Seller Centre too). Session: two tabs, change the password in one while the other has a half-filled form (it stays) → delete the
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),

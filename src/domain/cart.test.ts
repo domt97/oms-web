@@ -3,18 +3,26 @@ import { describe, it } from 'node:test';
 import {
   addedText,
   addError,
+  afterAnswer,
   afterFailedAdd,
   changeError,
   clampQuantity,
   countKey,
   hasReached,
   hasUnknownFacts,
+  isBeingOrdered,
+  isNoteTooLong,
   lineIssues,
   MAX_LINE_QUANTITY,
   needsReload,
   newerCount,
   nextAdd,
+  noteInField,
+  noteLength,
+  openChanges,
+  openPart,
   placeError,
+  sendable,
   storeIssues,
   type Cart,
   type CartCount,
@@ -147,6 +155,61 @@ describe('when the cart page loads again', () => {
   });
 });
 
+describe('the note of an item (BR-CRT-09)', () => {
+  it('is at most 100 characters as the server counts them, without the spaces around it', () => {
+    assert.equal(noteLength('  đá 🧊 '), 4, 'an emoji is one');
+    assert.equal(isNoteTooLong('🧊'.repeat(100)), false);
+    assert.equal(isNoteTooLong(` ${'a'.repeat(100)} `), false);
+    assert.equal(isNoteTooLong('a'.repeat(101)), true);
+  });
+  it('goes out trimmed; an empty one removes the old one', () => {
+    assert.deepEqual(sendable({ note: ' less ice ' }), { quantity: undefined, note: 'less ice' });
+    assert.deepEqual(sendable({ note: '  ', quantity: 5 }), { quantity: 5, note: '' });
+    assert.deepEqual(sendable({ quantity: 5 }), { quantity: 5, note: undefined }, 'the server keeps the note');
+    assert.equal(sendable({}), undefined);
+  });
+  const long = 'a'.repeat(101);
+  const before = { cartId: 'c1', version: 1, itemCount: 2 };
+  const state = { cartId: 'c1', version: 2, itemCount: 3 };
+  it('stays behind while it is too long; the quantity does not wait for it, and is the cart\'s again once it is saved', () => {
+    assert.equal(sendable({ note: long }), undefined);
+    assert.deepEqual(sendable({ note: long, quantity: 3 }), { quantity: 3, note: undefined });
+    const change = afterAnswer({ note: long, quantity: 3 }, { quantity: 3 }, state);
+    assert.equal(openPart(change, before)?.quantity, 3, 'the cart shown is older');
+    assert.deepEqual([openPart(change, state)?.quantity, openPart(change, state)?.note], [undefined, long]);
+  });
+  it('an answer settles only what was sent', () => {
+    const sent = { quantity: 2, note: 'less' };
+    const isOpen = (edit: { quantity?: number; note?: string }) => openPart(afterAnswer(edit, sent, state), state) !== undefined;
+    assert.equal(isOpen({ note: 'less ' }), false);
+    assert.equal(isOpen({ note: 'less', quantity: 2 }), false);
+    assert.equal(isOpen({ note: 'less ice' }), true, 'typed on meanwhile');
+    assert.equal(isOpen({ note: 'less', quantity: 3 }), true);
+    assert.equal(isOpen({ note: '' }), true);
+    assert.equal(openPart(afterAnswer({ quantity: 2 }, { quantity: 2 }, state), before)?.quantity, 2, 'the cart shown is older');
+    assert.equal(afterAnswer({ removing: true }, sent, state).saved, undefined, 'the removal tells its own outcome');
+  });
+  it('holds up the checkout only on a line that is there: nobody could shorten the note of one that was removed elsewhere', () => {
+    const edits = { l1: { note: long } };
+    assert.equal(openChanges(edits, cart()).length, 1);
+    assert.equal(openChanges(edits, cart({ stores: [store({ lines: [line({ lineId: 'l2' })] })] })).length, 0);
+    assert.equal(openChanges(edits, cart({ stores: [] })).length, 0);
+    assert.equal(openChanges({ l1: { quantity: 2, saved: before } }, cart()).length, 0);
+    assert.equal(openChanges({}, undefined).length, 0);
+  });
+  it('the field keeps what is typed, also once it is saved, until the cart has another note', () => {
+    assert.equal(noteInField(undefined, false, undefined), '');
+    assert.equal(noteInField(undefined, false, 'old'), 'old');
+    assert.equal(noteInField('less ', true, 'old'), 'less ', 'not saved yet');
+    assert.equal(noteInField('less ', false, 'less'), 'less ', 'the space before the next word stays');
+    assert.equal(noteInField('less', false, 'from another device'), 'from another device');
+    assert.equal(noteInField('', true, 'old'), '');
+  });
+  it('a cart that is being ordered cannot change', () => {
+    assert.deepEqual([undefined, 'ACTIVE', 'CHECKING_OUT'].map((status) => isBeingOrdered(cart({ status }))), [false, false, true]);
+  });
+});
+
 describe('one press of "Add" counts once', () => {
   const tea: CartItem = { merchantId: 'm1', storeId: 's1', productId: 'p1', sku: 'TEA', quantity: 2 };
   let n = 0;
@@ -167,7 +230,7 @@ describe('one press of "Add" counts once', () => {
     assert.notEqual(nextAdd(undefined, 'u1', tea, newKey).key, first.key);
   });
   it('an answer about the add itself settles it', () => {
-    for (const [status, code] of [[404, 'ITEM_NOT_FOUND'], [409, 'CART_FULL'], [409, 'CART_STORES_FULL'], [409, 'IDEMPOTENCY_KEY_REUSED'], [400, 'VALIDATION_FAILED']] as const)
+    for (const [status, code] of [[404, 'ITEM_NOT_FOUND'], [409, 'CHECKOUT_IN_PROGRESS'], [409, 'CART_FULL'], [409, 'CART_STORES_FULL'], [409, 'IDEMPOTENCY_KEY_REUSED'], [400, 'VALIDATION_FAILED']] as const)
       assert.equal(open(refused(status, code)), undefined, code);
   });
   it('every other answer comes before the key is looked at and keeps it', () => {
@@ -187,6 +250,7 @@ describe('one press of "Add" counts once', () => {
   it('says what became of it', () => {
     assert.match(addError(lost, open()), /not known.*counts once/);
     assert.match(addError(refused(503, 'STORE_UNAVAILABLE'), open(refused(503, 'STORE_UNAVAILABLE'))), /Nothing was added/);
+    assert.match(addError(refused(409, 'CHECKOUT_IN_PROGRESS'), undefined), /still being placed.*Nothing was added/);
     assert.match(addError(refused(409, 'CART_FULL'), undefined), /100 different items/);
     assert.match(addError(refused(409, 'CART_STORES_FULL'), undefined), /10 shops/);
     assert.equal(addedText({ quantity: 2, atMaximum: false }), 'Added to your cart');
@@ -196,6 +260,7 @@ describe('one press of "Add" counts once', () => {
   it('a failed change and a failed order say what became of them', () => {
     assert.match(changeError(refused(404, 'LINE_NOT_FOUND')), /no longer in your cart/);
     assert.match(changeError(lost), /not known/);
+    assert.match(changeError(refused(409, 'CHECKOUT_IN_PROGRESS')), /being placed.*Nothing was changed/);
     assert.match(placeError(refused(409, 'CART_CHANGED')), /Nothing was ordered/);
     assert.match(placeError(lost), /not known.*safe/);
     const busy = refused(503, 'AUTH_UNAVAILABLE');

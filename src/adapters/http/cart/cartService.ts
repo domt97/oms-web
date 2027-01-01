@@ -27,6 +27,7 @@ interface LineResponse {
   skuName: string | null;
   thumbnailUrl: string | null;
   quantity: number;
+  note: string | null;
   price: number;
   currency: string;
   lineTotal: number;
@@ -37,6 +38,7 @@ interface LineResponse {
 }
 
 interface CartResponse extends SummaryResponse {
+  status: string | null;
   stores: Array<{
     merchantId: string;
     storeId: string;
@@ -57,6 +59,7 @@ const toCount = (r: SummaryResponse): CartCount => ({ cartId: r.cartId ?? undefi
 
 const toCart = (r: CartResponse): Cart => ({
   ...toCount(r),
+  status: r.status ?? undefined,
   lineCount: r.lineCount,
   stores: r.stores.map((s) => ({
     merchantId: s.merchantId,
@@ -70,6 +73,7 @@ const toCart = (r: CartResponse): Cart => ({
       ...l,
       skuName: l.skuName ?? undefined,
       thumbnailUrl: l.thumbnailUrl ?? undefined,
+      note: l.note ?? undefined,
       availableQuantity: l.availableQuantity ?? undefined,
     })),
   })),
@@ -157,8 +161,8 @@ export function createCartAdapter(http: HttpClient, session: Observable<AuthStat
       const { line } = await counted(userId, () => http.post<ChangedLineResponse>(`${ME}/lines`, item, undefined, { expectedUser: userId, idempotencyKey: key }));
       return line ? { quantity: line.quantity, atMaximum: line.atMaximum } : undefined;
     },
-    setQuantity: async (userId, lineId, quantity) =>
-      toCount(await counted(userId, () => http.put<ChangedLineResponse>(`${ME}/lines/${lineId}`, { quantity }, { expectedUser: userId }))),
+    updateLine: async (userId, lineId, update) =>
+      toCount(await counted(userId, () => http.put<ChangedLineResponse>(`${ME}/lines/${lineId}`, update, { expectedUser: userId }))),
     remove: async (userId, lineId) => toCount(await counted(userId, () => http.delete<SummaryResponse>(`${ME}/lines/${lineId}`, { expectedUser: userId }))),
     async clear(userId, cartId, version) {
       await counted(userId, () => http.post<SummaryResponse>(`${ME}/clear`, { cartId, version }, undefined, { expectedUser: userId }));

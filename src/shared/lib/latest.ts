@@ -1,6 +1,6 @@
 export interface LatestSender<T> {
-  /** The value to send. Replaces one that still waits. */
-  push(value: T): void;
+  /** The value to send. Replaces one that still waits. `waitMs`: for this value, instead of the usual time. */
+  push(value: T, waitMs?: number): void;
   /** Sends what waits without waiting any longer. */
   flush(): void;
   /** Forgets what waits; a running call goes on. */
@@ -51,10 +51,10 @@ export function createLatestSender<T, R>(options: { send: (value: T) => Promise<
   };
 
   return {
-    push(value) {
+    push(value, waitMs = options.waitMs) {
       timers.clear(timer);
       waiting = { value, due: false };
-      timer = timers.set(due, options.waitMs);
+      timer = timers.set(due, waitMs);
     },
     flush() {
       timers.clear(timer);

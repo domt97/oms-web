@@ -1,7 +1,7 @@
 // Ports: what the UI needs, independent of where data comes from (HTTP, mock, storage).
 // Features depend on these interfaces only; app/services.ts picks the adapters.
 
-import type { AddedLine, Cart, CartCount, CartItem } from '../domain/cart';
+import type { AddedLine, Cart, CartCount, CartItem, LineUpdate } from '../domain/cart';
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Profile, ProfileDetails } from '../domain/customer';
 import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
@@ -86,7 +86,7 @@ export interface CartPort extends Observable<CartCount | undefined> {
   /** Counts once per `key`, a UUID; `domain/cart.ts` `nextAdd` says which one. Undefined: added by an earlier try and removed since. */
   add(userId: string, item: CartItem, key: string): Promise<AddedLine | undefined>;
   /** Both may be sent again. They give the state after the change. */
-  setQuantity(userId: string, lineId: string, quantity: number): Promise<CartCount>;
+  updateLine(userId: string, lineId: string, update: LineUpdate): Promise<CartCount>;
   remove(userId: string, lineId: string): Promise<CartCount>;
   /** Empties the cart as it was shown; 409 CART_CHANGED when it is not that any more. Also succeeds when it is empty already. */
   clear(userId: string, cartId: string, version: number): Promise<void>;
@@ -299,4 +299,6 @@ export interface Services {
 export interface FeatureFlags {
   /** Demo deployment: the storefront also lists same-browser Seller Centre stores. */
   demo: boolean;
+  /** The real checkout. Being built: so far only the note of an item in the cart, which a demo order would not carry to a shop. */
+  realCheckout: boolean;
 }

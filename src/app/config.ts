@@ -4,6 +4,8 @@ export interface AppConfig {
   storefrontShopsUrl: string;
   /** Demo only: also show stores created in the Seller Centre in this browser. Off for shared deployments. */
   storefrontDemo: boolean;
+  /** The real checkout. Being built: so far only the note of an item in the cart. Off until real orders may open. */
+  realCheckout: boolean;
   /** HTTP timeout per request. */
   httpTimeoutMs: number;
 }
@@ -18,6 +20,7 @@ export function readConfig(env: Record<string, string | boolean | undefined> = i
   return {
     storefrontShopsUrl: String(env.VITE_STOREFRONT_SHOPS_URL ?? '/storefront-shops.json'),
     storefrontDemo: flag(env.VITE_STOREFRONT_DEMO, env.DEV === true),
+    realCheckout: flag(env.VITE_REAL_CHECKOUT, false),
     httpTimeoutMs: positive(env.VITE_HTTP_TIMEOUT_MS, 15000),
   };
 }
