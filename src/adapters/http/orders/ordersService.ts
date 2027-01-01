@@ -20,7 +20,7 @@ export interface StoreOrderResponse {
   currency: string;
   itemsTotal: number;
   deliveryFee?: number | null;
-  lines: Array<{ sku: string; productName: string; skuName?: string | null; quantity: number; unitPrice: number; lineTotal: number }>;
+  lines: Array<{ sku: string; productName: string; skuName?: string | null; quantity: number; unitPrice: number; lineTotal: number; note?: string | null }>;
 }
 
 interface StoreOrderPageResponse {
@@ -41,7 +41,7 @@ export function toStoreOrder(o: StoreOrderResponse): StoreOrder {
     rejectReason: o.rejectReason ?? undefined,
     currency: o.currency,
     itemsTotal: o.itemsTotal,
-    lines: o.lines.map((l) => ({ sku: l.sku, productName: l.productName, skuName: l.skuName ?? undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal })),
+    lines: o.lines.map((l) => ({ sku: l.sku, productName: l.productName, skuName: l.skuName ?? undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, note: l.note ?? undefined })),
   };
 }
 
