@@ -77,9 +77,11 @@ describe('the cart on the server', () => {
       total: 70000,
       currency: 'VND',
       checkoutBlocked: true,
+      pricesDigest: 'd1',
       closedCart: null,
     });
     const c = await loading;
+    assert.equal(c.pricesDigest, 'd1');
     assert.equal(`${t.calls[0].method} ${t.calls[0].path}`, `GET ${ME}`);
     assert.deepEqual([c.cartId, c.version, c.itemCount, c.total, c.checkoutBlocked, c.closedCart], ['c1', 1, 2, 70000, true, undefined]);
     assert.deepEqual([c.stores[0].flags, c.stores[0].blocked, c.stores[0].subtotal], [['STORE_CLOSED'], true, 70000]);
@@ -92,7 +94,7 @@ describe('the cart on the server', () => {
     const t = setup();
     const first = t.cart.load('u1');
     t.calls[0].answer(200, emptyCart);
-    assert.deepEqual(await first, { cartId: undefined, version: undefined, itemCount: 0, status: undefined, lineCount: 0, stores: [], total: undefined, currency: undefined, checkoutBlocked: false, closedCart: undefined });
+    assert.deepEqual(await first, { cartId: undefined, version: undefined, itemCount: 0, status: undefined, lineCount: 0, stores: [], total: undefined, currency: undefined, checkoutBlocked: false, pricesDigest: undefined, closedCart: undefined });
     const second = t.cart.load('u1');
     t.calls[1].answer(200, { ...emptyCart, closedCart: { cartId: 'c0', closedAt: '2026-12-01T00:00:00Z', itemCount: 3 } });
     assert.deepEqual((await second).closedCart, { closedAt: '2026-12-01T00:00:00Z', itemCount: 3 });

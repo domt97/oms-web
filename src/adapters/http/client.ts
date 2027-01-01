@@ -46,7 +46,7 @@ export const OUTCOME_UNKNOWN_MESSAGE = 'It may have been saved all the same: che
 export const SEND_AGAIN_MESSAGE = 'Send it again: the same change counts once.';
 
 /** Answers of a write that say it was not executed. Not STOCK_BUSY and CART_BUSY: they promise nothing. */
-const NOT_EXECUTED = new Set(['AUTH_UNAVAILABLE', 'MEMBER_BUSY', 'ORDER_BUSY', 'STORE_UNAVAILABLE']);
+const NOT_EXECUTED = new Set(['AUTH_UNAVAILABLE', 'CHECKOUT_NOT_OPEN', 'DELIVERY_QUOTES_BUSY', 'MEMBER_BUSY', 'ORDER_BUSY', 'PRICE_UNKNOWN', 'STORE_UNAVAILABLE']);
 
 /** A GET answered 503 with a wait this short is repeated once (a password change of this user is running). */
 const SHORT_WAIT_SECONDS = 2;

@@ -29,7 +29,7 @@ become two deployables later (§9).
 | Shopper identity | The same account and session as staff (BR-USR-14), oms-gateway `/auth/**`; the profile (name, phone) in customer-service `/v1/customer/me` (ADR 0010 in oms-workspace) | Sign-up, sign-in, account page (§6.5) |
 | Cart | cart-service `/v1/cart/me` (ADR 0011 in oms-workspace) | HTTP adapter (§6.6) |
 | Shopper's orders | order-service `/v1/order/me/orders` | HTTP adapter with `VITE_REAL_CHECKOUT` (§6.7), else the demo orders of this browser, clearly labelled |
-| Shopper's checkout, payment, delivery quote | cart-service and order-service have the checkout and the delivery quotes; both are switched off until the go-live gates | Local mock adapter, clearly labelled |
+| Shopper's checkout, delivery fee | cart-service `/v1/cart/me/checkout`, order-service `/v1/order/me/delivery-quotes`; both switched off until the go-live gates | HTTP adapter with `VITE_REAL_CHECKOUT` (§6.8), else a local mock, clearly labelled |
 | Staff identity, merchant membership | oms-gateway `/auth/**` (ADR 0009 in oms-workspace), stores-service memberships | Sign-in, sign-up, change password; the member's merchants and stores (§6.1) |
 
 ## 2. Layers and the dependency rule
@@ -107,7 +107,8 @@ The front end never decides real availability, prices or totals: order-service w
 | `CategoryPort` | static word lists | category API |
 | `CartPort` (the cart; observed: how much is in it) | HTTP, cart-service `/v1/cart/me` | same |
 | `CustomerOrderPort` (the customer's own orders: list, one, cancel) | HTTP, order-service `/v1/order/me/orders` | same |
-| `OrderPort` (demo) | local mock, split per store; empties the cart on the server first | order-service (one request, idempotency key, all-or-nothing) |
+| `CheckoutPort` (delivery fees, start a checkout, the newest one) | HTTP, cart-service and order-service | same |
+| `OrderPort` (demo; not created with `VITE_REAL_CHECKOUT`) | local mock, split per store; empties the cart on the server first | removed with the demo |
 | `ProfilePort` (the customer's own name and phone) | HTTP, customer-service `/v1/customer/me` | same |
 | `AuthPort` (the session of shoppers and staff) | HTTP, oms-gateway `/auth/**` | same |
 | `MembershipPort` (my merchants, my stores of a merchant) | HTTP | same |
@@ -309,7 +310,7 @@ storefront's `RequireSignIn` (convenience only: the server authorises).
   none → the profile form with "Not now"; a profile, a failure or no answer within 3 s → on to `next`.
 - **A sign-up signs in by itself**, in both apps; when only that fails, the sign-in form says that the account exists.
 - **Activity** (BR-USR-17): browsing hardly calls a signed-in endpoint (the number in the cart, §6.6), so what the shopper does (pointer, key, wheel, touch, coming back to the tab) asks `/auth/me`, at most
-  every 5 minutes, or 30 s after a failure (`shared/lib/activity.ts`). There is no timer, so an idle page does not keep a session alive, with one exception: the list of orders or an order page with an order that waits for the shop, for at most 10 minutes (§6.7). Nothing is asked
+  every 5 minutes, or 30 s after a failure (`shared/lib/activity.ts`). There is no timer, so an idle page does not keep a session alive, with two exceptions: the list of orders or an order page with an order that waits for the shop, for at most 10 minutes (§6.7), and the checkout page while an order is being placed (§6.8). Nothing is asked
   while signed out.
 - **Never another user's profile or cart** (`adapters/http/ownData.ts`): the paths `/v1/customer/me` and `/v1/cart/me` name nobody and the browser may hold someone else's cookie by now. Reads compare
   `customerId` with the user of the page, writes send `X-Expected-User`. A difference shows nothing and asks who is signed in.
@@ -360,6 +361,22 @@ user are refused as in §6.5. Notes, name, phone and address are shown and never
   anything is said; sending it again is safe. Its answer replaces what is shown, and a read still running is dropped.
 - A reason or status this build does not know gets a general text, or is shown as it is.
 
+### 6.8 The real checkout
+
+`features/storefront/checkout/RealCheckoutPage.tsx`, `CheckoutForm.tsx`, `adapters/http/checkout/`; rules and texts in `domain/checkout.ts`; the contract is oms-workspace
+`architecture/integration.md` → *The checkout*. Only with `VITE_REAL_CHECKOUT`. Cash on delivery only. Nothing of who receives the order and where is stored, logged or put in a URL.
+
+- **What the page shows** is decided when it opens (`checkoutView`), from the newest checkout and then the cart, in this order: an order that is being placed; the result of the last
+  one while it is still news; the form. Another round (after a refusal, or when the cart was not what the page showed) reads both again and asks for new fees. What is typed stays. The steps are plain functions in `domain/checkoutStage.ts`.
+- **Address** (BR-ORD-15): limits in code points as the services count them; the province is chosen from `domain/provinces.ts` and sent as `city`; the country is one constant.
+- **Delivery fees** are asked when a field is left, when the province is chosen and when the form opens with a complete address, one call at a time (`deliveryQuotes.ts`), and shown only for exactly the address in the
+  form. Nothing is sent without a fee for every shop, or when a fee came less than half a second before the press: nobody has read it then (BR-PRC-03).
+- **Placing** sends the cart's version and `pricesDigest`, so an order with other prices than the page shows is refused (BR-CRT-08). `placeFailure` says what follows a failure. Without a clear
+  answer the form is closed and the server is asked (`whatBecame`). An order that exists is shown. "No order" counts only when it was asked 10 s after the failure, because the lost request may
+  still be running; the text stays true if one comes even later ("no order so far … it counts once": the cart's version is the key).
+- **Waiting** reads every 2 s, after 10 s every 5 s, after 2 minutes every 15 s, only while the tab is shown (`useWatch`), until it is decided. These reads count as activity and keep the session.
+- When an earlier request had started the order, the page says that the address of that one counts.
+
 Errors: one `AppError` (status, message, details, `code`, `retryAfterSeconds`, `outcomeUnknown`, `requestId`). 4xx messages from oms-core `ErrorResponse` are user-facing and
 shown as-is (incl. 409, 422); **5xx text is never shown** — the user sees a generic message plus a request id.
 
@@ -391,7 +408,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 - **Responsive**: 16 px gutters, no horizontal page scroll at 360–390 px (wide tables scroll inside their card).
 - **i18n**: English strings in components; extract to a message catalog when a second language is needed.
 - **Config** (`app/config.ts`, `.env.example`): `VITE_STOREFRONT_SHOPS_URL`,
-  `VITE_STOREFRONT_DEMO`, `VITE_HTTP_TIMEOUT_MS`, `VITE_REAL_CHECKOUT` (default off; being built: so far the note of an item and the real orders).
+  `VITE_STOREFRONT_DEMO`, `VITE_HTTP_TIMEOUT_MS`, `VITE_REAL_CHECKOUT` (default off: the demo checkout and orders. On: the real ones and the note of an item; needs the checkout switches of cart-service and order-service).
 
 ## 8. Testing
 
@@ -404,6 +421,7 @@ guarded reads/writes, cross-tab sync via the `storage` event, read-modify-write 
 | Cart | texts of all flags and of an unknown one, no number above 5, which count is newer (overlapping calls too), when the page loads again, when an add keeps its key, late answers, another user's cart never given; quantity and note sender with a fake clock; what of an edit is sent and settled; demo checkout: order of the steps, lost answer, user changes meanwhile, no contact data in storage, old carts removed | `npm test` |
 | Store orders | time left (wrong browser clock), each 409, lost answer, `ORDER_BUSY`, 404, reasons, a failed decision whose order leaves the list, later and unknown statuses; polling (no overlap, late answers dropped, stopped, goes on after a failure) | `npm test` |
 | Customer's orders | text of every reason and of an unknown one, steps, how long it is read again, joining pages, each outcome of a cancel; watching (hidden tab, its time, 404, end of the session, the answer of a write against a running round); paths, `X-Expected-User`, another user's answer never given | `npm test` |
+| Checkout | limits of each field, the province list, which checkout is shown (each case), what follows each failure, each step of the page, every refusal code; fees with a fake clock (late answers, address changed back, asked again, too new to order); exact paths and bodies, another user's answer never given | `npm test` |
 | Members | role table, who handles whom, every accept outcome, lost answers, texts, sorting, all pages; the code only in the request body | `npm test` |
 | Stock changes | when a key is kept or renewed (every state and answer, repeats refused for each reason, late answers), one call per inventory, what is asked before leaving; paths, header, body, cursor; the key on a CSRF repeat | `npm test` |
 | Look | contrast of every text colour on its backgrounds, light and dark; same names in both sets; no unknown variable and no colour in a component; fonts from the app itself (`shared/ui/styles.test.ts`) | `npm test` |
@@ -415,7 +433,7 @@ Runner: `tsx --test` (Node's test runner); no framework dependency.
 
 **Not verified automatically**: the real backends, the Vite proxy, the production SPA fallback, the import page wiring,
 the browser's CORS preflight to file storage, the React wiring of the session (page kept under the sign-in form, leaving the old
-user's URL, failed loads run again) and of the account page, the React wiring of the cart and checkout pages, of both orders pages (reading again, the question before a cancel), the members pages, the stock page, the shop page (slider, Back) and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
+user's URL, failed loads run again) and of the account page, the React wiring of the cart and both checkout pages, of both orders pages (reading again, the question before a cancel), the members pages, the stock page, the shop page (slider, Back) and the role checks, and real tabs. Import smoke: choose a .xlsx under 5 MB → Upload and import → products appear
 (a too-large or non-.xlsx file is refused before anything is sent). Smoke check
 against the dev stack: open `/seller` → create an account → sign in → register merchant → create store → create product → stock appears (Refresh) → receive stock
 → storefront home shows shop + product → filter by category, price and shop, then Back (also right after moving a slider) → add to cart (sign-in form → create an account → name and phone, or Not now → back on the product) → add to cart → write off stock in the Seller Centre → cart flags
@@ -424,7 +442,7 @@ it → cart: the same user in a second browser changes a quantity, then focus th
 session in Redis, focus the tab (sign-in form; after signing in the form is still filled) → sign out in one tab (the other follows) →
 sign in as someone else (own merchants only). Store orders (while placing is off, insert `PLACED`/`CONFIRMED` orders and a `store_access` row with SQL into a throwaway
 database): accept one, reject one, let one time out, accept one in two tabs, expire the session (no calls until signed in again),
-leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Customer's orders (`VITE_REAL_CHECKOUT=true`, orders as above with the `customer_id` of the account): accept one while its page is open (shown within 15 s) → cancel one that waits → cancel one in two tabs → accept one and then cancel it in a page opened before ("Too late") → stop order-service and cancel ("not known"), start it and press again → more than 10 orders ("Show more", then a new one) → end the session and sign in again → the address of another customer's order ("not found") → a long note on a phone. Members: three accounts; the owner invites a manager, the manager invites
+leave the tab hidden for more than 10 minutes while orders arrive (title), list more than 50 waiting orders. Customer's orders (`VITE_REAL_CHECKOUT=true`, orders as above with the `customer_id` of the account): accept one while its page is open (shown within 15 s) → cancel one that waits → cancel one in two tabs → accept one and then cancel it in a page opened before ("Too late") → stop order-service and cancel ("not known"), start it and press again → more than 10 orders ("Show more", then a new one) → end the session and sign in again → the address of another customer's order ("not found") → a long note on a phone. Checkout (`VITE_REAL_CHECKOUT=true`, the switches of cart-service and order-service on): order from two shops → change a price, then place (new total, nothing ordered) → close a shop, then place → stop order-service before typing the address (no fee; start it, ask again) → go offline right after "Place order" and come back (the order is found) → stop cart-service, place, start it (no order found, order again: one order) → two tabs with different addresses (the first counts, the second says so) → order in one tab, open the cart in another ("See your order") → delete the session in Redis while placing and while waiting, sign in again (goes on) → press "Place order" with empty fields, by keyboard and on a phone (the first wrong field has the focus). Members: three accounts; the owner invites a manager, the manager invites
 staff, both accept; each sees only what its role allows; two invitations in a row; edit in two tabs (409); remove; revoke, then try the code. Stock: stop inventory-service while a change is on its way → the form
 locks → sign out and reload ask first → start it → Send again counts once; STAFF sees the history without the form; the chart ends at the number on hand. Store menu: switch store with the mouse and with Tab, Enter and Escape, also as
 a member of more than 50 stores (More stores…). Product edit: change a price and save (version +1) → remove an option
@@ -439,8 +457,7 @@ with inventory-service stopped instead → stock unknown, buying not blocked.
 ## 9. Evolution
 
 1. Public catalog/search API → `HttpCatalogAdapter`; delete aggregation and the shop directory. **Before** step 3.
-2. Cart: done (§6.6), the shopper's orders too, behind the switch (§6.7). Real checkout → HTTP adapters; one request with an idempotency key
-   (BR-CRT-04); delivery fee from the server.
+2. Cart: done (§6.6); the shopper's orders (§6.7) and the real checkout (§6.8) too, behind the switch. The demo goes when real orders open.
 3. Staff side of identity: done (§6.1), store orders (§6.2), members, invitations and role-based actions (§6.3) and stock on the store-scoped paths (§6.4) too. Shopper accounts: done (§6.5); a confirmed email and "forgot password" come with ADR 0010 part 2.
 4. Split deployables: two Vite entries (or packages) for storefront and Seller Centre; `domain`/`ports`/`adapters`/`shared`
    become a shared package; drop demo mode.

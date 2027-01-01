@@ -10,6 +10,7 @@ import { ACCOUNT, loginPath } from './account/afterSignIn';
 import { SignInPage } from './account/SignInPage';
 import { CartPage } from './cart/CartPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
+import { RealCheckoutPage } from './checkout/RealCheckoutPage';
 import { CustomerOrderPage } from './orders/CustomerOrderPage';
 import { CustomerOrdersPage } from './orders/CustomerOrdersPage';
 import { OrdersPage } from './orders/OrdersPage';
@@ -23,14 +24,14 @@ const routes: Route[] = [
   { path: '/shop/:merchantId/:storeId', render: (p) => <ShopPage merchantId={p.merchantId} storeId={p.storeId} /> },
   { path: '/product/:merchantId/:storeId/:productId', render: (p) => <ProductPage merchantId={p.merchantId} storeId={p.storeId} productId={p.productId} /> },
   { path: '/cart', render: () => <CartPage /> },
-  { path: '/checkout', render: () => <CheckoutPage /> },
   { path: '/login', render: () => <SignInPage /> },
   { path: '/sign-up', render: () => <SignInPage signUp /> },
   { path: ACCOUNT, render: () => <AccountPage /> },
 ];
-const demoRoutes: Route[] = [...routes, { path: '/orders', render: () => <OrdersPage /> }];
+const demoRoutes: Route[] = [...routes, { path: '/checkout', render: () => <CheckoutPage /> }, { path: '/orders', render: () => <OrdersPage /> }];
 const realRoutes: Route[] = [
   ...routes,
+  { path: '/checkout', render: () => <RealCheckoutPage /> },
   { path: '/orders', render: () => <CustomerOrdersPage /> },
   { path: '/orders/:orderId', render: (p) => <CustomerOrderPage orderId={p.orderId} /> },
 ];

@@ -5,6 +5,7 @@ import type { AddedLine, Cart, CartCount, CartItem, LineUpdate } from '../domain
 import type { Category, Collection, Page, Product, ProductSummary } from '../domain/catalog';
 import type { Profile, ProfileDetails } from '../domain/customer';
 import type { CustomerOrder } from '../domain/customerOrder';
+import type { Checkout, CheckoutStart, DeliveryAddress, DeliveryQuote } from '../domain/checkout';
 import type { Inventory, StockBySku, StockMovement } from '../domain/inventory';
 import type { StockChange } from '../domain/stockAdjustment';
 import type { AuthState, PasswordChange } from '../domain/auth';
@@ -103,6 +104,16 @@ export interface CustomerOrderPort {
   get(userId: string, orderId: string): Promise<CustomerOrder>;
   /** 409 when the shop has decided; may be sent again. */
   cancel(userId: string, orderId: string): Promise<CustomerOrder>;
+}
+
+/** The real checkout (integration.md → The checkout). `userId` as in `CustomerOrderPort`. */
+export interface CheckoutPort {
+  /** The delivery fee of each shop. Saves nothing. */
+  quotes(address: DeliveryAddress, stores: Array<{ merchantId: string; storeId: string }>): Promise<DeliveryQuote[]>;
+  /** Counts once per cart and version. Without a clear answer only `newest` tells whether it has started. */
+  place(userId: string, start: CheckoutStart): Promise<Checkout>;
+  /** The customer's newest checkout; a decided one for 30 days. */
+  newest(userId: string): Promise<Checkout | undefined>;
 }
 
 /** Demo orders of this browser. */
@@ -293,6 +304,7 @@ export interface Services {
   cart: CartPort;
   orders: OrderPort;
   customerOrders: CustomerOrderPort;
+  checkout: CheckoutPort;
   profile: ProfilePort;
   auth: AuthPort;
   memberships: MembershipPort;
@@ -314,6 +326,6 @@ export interface Services {
 export interface FeatureFlags {
   /** Demo deployment: the storefront also lists same-browser Seller Centre stores. */
   demo: boolean;
-  /** The real checkout. Being built: so far the note of an item in the cart, which a demo order would not carry to a shop, and the real orders instead of the demo ones. */
+  /** The real checkout and orders instead of the demo ones, and the note of an item, which a demo order would not carry to a shop. */
   realCheckout: boolean;
 }

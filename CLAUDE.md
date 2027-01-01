@@ -8,8 +8,8 @@ Part of the OMS. System-wide map, rules and the other services: **`oms-workspace
 
 Shopper storefront at `/` and Seller Centre at `/seller` (React 19 + TypeScript, Vite, dev port **5173**). It owns no
 data: merchants, stores, products, collections and stock come from stores-service (`/v1/store/`) and inventory-service
-(`/v1/inventory/`), a store's orders and, with `VITE_REAL_CHECKOUT`, the shopper's own orders from order-service (`/v1/order/`), the shopper's name and phone from customer-service (`/v1/customer/me`), the shopper's cart from cart-service (`/v1/cart/me`), and the session of shoppers and staff from oms-gateway (`/auth/`), all through oms-gateway on one origin; the one exception is the product import file, which the browser uploads straight to
-file storage (S3, LocalStack locally) with a presigned URL from stores-service (`adapters/http/s3/uploader.ts`). Checkout (without that switch also the shopper's orders), and the seller's list of closures, are
+(`/v1/inventory/`), a store's orders and, with `VITE_REAL_CHECKOUT`, the shopper's own orders and delivery fees from order-service (`/v1/order/`), the shopper's name and phone from customer-service (`/v1/customer/me`), the shopper's cart and, with that switch, the checkout from cart-service (`/v1/cart/me`), and the session of shoppers and staff from oms-gateway (`/auth/`), all through oms-gateway on one origin; the one exception is the product import file, which the browser uploads straight to
+file storage (S3, LocalStack locally) with a presigned URL from stores-service (`adapters/http/s3/uploader.ts`). Without that switch the checkout and the shopper's orders, and always the seller's list of closures, are
 browser-local stand-ins behind ports until the backend has them (`docs/architecture.md` §4, §9).
 
 ## Layers (enforced by `npm run lint:arch`)
