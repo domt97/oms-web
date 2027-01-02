@@ -144,6 +144,14 @@ describe('a try that failed', () => {
       assert.ok(f.then === 'tell' && f.reloadCart && /Nothing was ordered/.test(f.text), code);
     }
   });
+  it('prices that could not be read before have not "changed"', () => {
+    const text = (pricesShown: boolean) => {
+      const f = placeFailure(new AppError(409, 'server text', [], { code: 'PRICES_CHANGED' }), { pricesShown });
+      return f.then === 'tell' && f.reloadCart && f.text;
+    };
+    assert.equal(text(true), 'A price changed. Nothing was ordered: check the new total, then order again.');
+    assert.equal(text(false), 'Some prices could not be checked before. Nothing was ordered: check the total, then order again.');
+  });
   it('a refusal that ordered nothing is told, and never as the text of the server', () => {
     for (const [status, code] of [[503, 'CHECKOUT_NOT_OPEN'], [503, 'AUTH_UNAVAILABLE'], [401, 'UNAUTHENTICATED'], [403, 'CSRF_INVALID'], [409, 'SIGNED_IN_USER_CHANGED'], [400, 'VALIDATION_FAILED'], [413, undefined], [409, 'NEW']] as const) {
       const f = of(status, code);

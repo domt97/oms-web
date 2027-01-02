@@ -386,6 +386,15 @@ describe('failures of /v1 calls', () => {
       await assert.rejects(failWith(() => refuse(503, code)).http.post('/v1/a', {}), (e: AppError) => !e.outcomeUnknown, String(code));
     }
   });
+  it('is told in words a shopper understands, without the text of the server', async () => {
+    const answers = [302, 500, 502, 503, 504, 520].map((status) => () => json(status, { status, error: 'java.lang.IllegalStateException' }));
+    for (const r of [...answers, () => Promise.reject(new TypeError('down')), () => Promise.reject(new DOMException('aborted', 'AbortError'))]) {
+      for (const call of [failWith(r).http.get('/v1/a'), failWith(r).http.post('/v1/a', {})]) {
+        await assert.rejects(call, (e: AppError) => /^[A-Z].*\.$/.test(e.message) && !/backend|service|java|redirect|error \d|\.\./i.test(e.message));
+      }
+    }
+    await assert.rejects(failWith(() => refuse(503)).http.get('/v1/a'), (e: AppError) => e.message === `This is not available right now (request ${e.requestId}). Please try again in a moment.`);
+  });
   it('waits for a short Retry-After on a GET, once; never on a write', async () => {
     const t = failWith(() => refuse(503, 'AUTH_UNAVAILABLE', { 'Retry-After': '2' }));
     await assert.rejects(t.http.get('/v1/a'), (e: AppError) => e.retryAfterSeconds === 2);

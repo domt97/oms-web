@@ -206,7 +206,8 @@ export type PlaceFailure =
 const tell = (text: string, reloadCart = false): PlaceFailure => ({ then: 'tell', text, reloadCart });
 const CHECK_ALL = 'Your order could not be placed. Please check your details and your cart.';
 
-export function placeFailure(e: AppError): PlaceFailure {
+/** `pricesShown`: the page had a current price for every item. */
+export function placeFailure(e: AppError, { pricesShown = true } = {}): PlaceFailure {
   switch (e.code) {
     case 'CHECKOUT_CONTENT_CHANGED':
     case 'CHECKOUT_IN_PROGRESS':
@@ -216,7 +217,7 @@ export function placeFailure(e: AppError): PlaceFailure {
     case 'CHECKOUT_BLOCKED':
       return tell('Some items cannot be ordered right now. Nothing was ordered.', true);
     case 'PRICES_CHANGED':
-      return tell('A price changed. Nothing was ordered: check the new total, then order again.', true);
+      return tell(`${pricesShown ? 'A price changed.' : 'Some prices could not be checked before.'} Nothing was ordered: check the ${pricesShown ? 'new ' : ''}total, then order again.`, true);
     case 'PRICE_UNKNOWN':
       return tell('The prices cannot be checked right now. Nothing was ordered. Try again in a moment.', true);
     case 'CHECKOUT_NOT_OPEN':

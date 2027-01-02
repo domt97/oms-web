@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type Dispatch, type FormEvent, type InputHTMLAttributes, type SetStateAction } from 'react';
+import { useEffect, useId, useRef, useState, type Dispatch, type FormEvent, type InputHTMLAttributes, type SetStateAction } from 'react';
 import { hasUnknownFacts, lineIssues, storeIssues, type Cart } from '../../../domain/cart';
 import { addressOf, checkoutKeyOf, deliveryOf, deliveryProblems, feeOf, placeFailure, quoteIds, quotesError, totalWithFees, type CheckoutStart, type DeliveryForm } from '../../../domain/checkout';
-import { afterFailedPlacing, afterPlacing, type Stage } from '../../../domain/checkoutStage';
+import { afterFailedPlacing, afterPlacing, readAgain, type Stage } from '../../../domain/checkoutStage';
 import { toAppError } from '../../../domain/errors';
 import { formatMoney } from '../../../domain/money';
 import { PROVINCES } from '../../../domain/provinces';
@@ -27,6 +27,8 @@ interface Props {
 /** From top to bottom. */
 const FIELDS: Array<keyof DeliveryForm> = ['recipientName', 'phone', 'line1', 'line2', 'ward', 'city', 'postalCode'];
 
+const CHECK_FIELDS = 'Please check the marked fields.';
+
 /** Orders exactly what it shows: this cart with these prices, and fees for this address. */
 export function CheckoutForm({ userId, setStage, cart, delivery: { form, change }, rejected, notice }: Props) {
   const { checkout } = useServices();
@@ -43,24 +45,35 @@ export function CheckoutForm({ userId, setStage, cart, delivery: { form, change 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.city]);
 
+  const allRight = Object.keys(problems).length === 0;
+  useEffect(() => {
+    if (allRight) setTold((t) => (t === CHECK_FIELDS ? undefined : t));
+  }, [allRight]);
+
   const place = useAction(async (order: CheckoutStart) => {
     try {
       const started = await checkout.place(userId, order);
-      setStage((s) => afterPlacing(s, started));
+      const at = Date.now();
+      setStage((s) => afterPlacing(s, started, at));
     } catch (e) {
-      const failure = placeFailure(toAppError(e));
+      const failure = placeFailure(toAppError(e), { pricesShown: order.pricesDigest !== undefined });
       const sent = { cartId: order.cartId, version: order.version, failedAt: performance.now() };
       setStage((s) => afterFailedPlacing(s, failure, sent) ?? s);
       if (failure.then === 'tell' && !failure.reloadCart) setTold(failure.text);
     }
   });
+  // The button lost the focus while it was off. Where the user is meanwhile, they stay.
+  const placeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (told && !place.pending && document.activeElement === document.body) placeButton.current?.focus();
+  }, [told, place.pending]);
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTold(undefined);
     const delivery = deliveryOf(form);
     if (!delivery) {
       setLeft(new Set(FIELDS));
-      setTold('Please check the marked fields.');
+      setTold(CHECK_FIELDS);
       const wrong = e.currentTarget.elements.namedItem(FIELDS.find((f) => problems[f])!);
       if (wrong instanceof HTMLElement) wrong.focus();
       return;
@@ -106,7 +119,7 @@ export function CheckoutForm({ userId, setStage, cart, delivery: { form, change 
         {hasUnknownFacts(cart) && (
           <Notice tone="warn">
             Some prices or stock could not be checked right now. They are checked again before you order.{' '}
-            <Button size="sm" disabled={place.pending} onClick={() => setStage((s) => ({ step: 'open', round: s.round + 1 }))}>
+            <Button size="sm" disabled={place.pending} onClick={() => setStage(readAgain)}>
               Try again
             </Button>
           </Notice>
@@ -203,7 +216,7 @@ export function CheckoutForm({ userId, setStage, cart, delivery: { form, change 
               </span>
             )}
             <div role="status">{told && <Notice tone="warn">{told}</Notice>}</div>
-            <Button type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={cart.checkoutBlocked || unavailable}>
+            <Button ref={placeButton} type="submit" variant="primary" className="btn-lg btn-block" loading={place.pending} disabled={cart.checkoutBlocked || unavailable}>
               Place {orderCount > 1 ? `${orderCount} orders` : 'order'}
             </Button>
           </div>
