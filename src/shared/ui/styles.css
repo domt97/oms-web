@@ -231,6 +231,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sf-app { min-height: 100vh; display: flex; flex-direction: column; }
 .sf-app > main { flex: 1; width: 100%; }
 .sf-header { --btn-bg: var(--surface-2); background: var(--surface); position: sticky; top: 0; z-index: 20; box-shadow: 0 1px 0 var(--border); }
+/* What gets the focus in the page stays below the header. Not scroll-padding on html: the page would jump while someone types in the header. */
+.sf-app > main :is(a, button, input, select, textarea, [tabindex]) { scroll-margin-top: 96px; }
 .sf-header .container { display: flex; align-items: center; gap: 24px; padding-top: 14px; padding-bottom: 14px; }
 .sf-search { flex: 1; display: flex; align-items: center; background: var(--surface-2); border: 1.5px solid transparent; border-radius: 999px; min-width: 0; }
 .sf-search input { flex: 1; min-width: 0; border: 0; padding: 0 0 0 20px; height: 46px; font: inherit; color: var(--text); background: transparent; }
@@ -332,6 +334,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .sf-search { order: 9; flex-basis: 100%; }
   .sf-header .hide-sm { display: none; }
   .sf-summary { top: 136px; }
+  .sf-app > main :is(a, button, input, select, textarea, [tabindex]) { scroll-margin-top: 136px; }
 }
 @media (max-width: 860px) {
   .sf-product { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px; }

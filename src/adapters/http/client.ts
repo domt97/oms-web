@@ -19,6 +19,8 @@ interface ErrorResponse {
   code?: string | null;
 }
 
+/** For shoppers and sellers: no word of the system behind it. */
+const UNAVAILABLE = 'This is not available right now';
 const STATUS_TEXT: Record<number, string> = {
   400: 'Invalid request',
   401: 'Sign in first',
@@ -28,11 +30,14 @@ const STATUS_TEXT: Record<number, string> = {
   413: 'Too much data in one request',
   422: 'The request could not be processed',
   429: 'Too many requests',
-  500: 'Server error',
-  502: 'Cannot reach the backend',
-  503: 'Backend not ready',
-  504: 'Backend did not respond',
+  500: 'Something went wrong on our side',
+  502: UNAVAILABLE,
+  503: UNAVAILABLE,
+  504: UNAVAILABLE,
 };
+
+const NO_ANSWER_IN_TIME = 'There was no answer in time.';
+const TRY_LATER = 'Please try again in a moment.';
 
 /** Why a call was given up without being executed. */
 const NOT_SENT_AGAIN: Record<SenderNow, string> = {
@@ -151,7 +156,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
   async function send<T>(method: string, path: string, body: unknown, query: Query | undefined, callOptions: RequestOptions | undefined): Promise<T> {
     const write = method !== 'GET' && !callOptions?.savesNothing;
     const unknownText = callOptions?.idempotencyKey ? SEND_AGAIN_MESSAGE : OUTCOME_UNKNOWN_MESSAGE;
-    const noAnswer = (message: string) => new AppError(0, write ? `${message} ${unknownText}` : message, [], { outcomeUnknown: write });
+    const noAnswer = (message: string) => new AppError(0, `${message} ${write ? unknownText : TRY_LATER}`, [], { outcomeUnknown: write });
     const csrf = method !== 'GET' ? options.csrf?.current() : undefined;
     const id = requestId();
     const controller = new AbortController();
@@ -175,7 +180,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     } catch (e) {
       clearTimeout(timer);
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      throw noAnswer(aborted ? 'The backend did not respond in time.' : 'Cannot reach the backend. Check that the service is running.');
+      throw noAnswer(aborted ? NO_ANSWER_IN_TIME : 'No connection to the server.');
     }
 
     // The timeout also covers reading the body.
@@ -183,12 +188,12 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     try {
       text = await response.text();
     } catch {
-      throw noAnswer('The backend did not respond in time.');
+      throw noAnswer(NO_ANSWER_IN_TIME);
     } finally {
       clearTimeout(timer);
     }
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-      throw new AppError(502, `Unexpected redirect (request ${id.slice(0, 8)})`);
+      throw new AppError(502, `${UNAVAILABLE} (request ${id.slice(0, 8)}). ${TRY_LATER}`);
     }
     let data: unknown;
     if (text) {
@@ -203,14 +208,14 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
       const code = err.code ?? undefined;
       const status = response.status;
       const info = { code, retryAfterSeconds: retryAfter(response) };
-      const fallback = STATUS_TEXT[status] || `Error ${status}`;
+      const fallback = STATUS_TEXT[status] ?? (status >= 500 ? UNAVAILABLE : `Error ${status}`);
       if (status === 401 && code === 'UNAUTHENTICATED') throw new AppError(401, NOT_SENT_AGAIN.same, [], info);
       // 4xx messages from the services are written for users (e.g. "Merchant code already exists");
       // 5xx messages may be raw exception text, so they are replaced by a generic one plus the request id.
       if (status < 500) throw new AppError(status, err.error || fallback, err.errors ?? [], info);
       if (code !== undefined && NOT_EXECUTED.has(code)) throw new AppError(status, 'The system is busy. Nothing was saved. Try again in a moment.', [], info);
       const outcomeUnknown = write && !(callOptions?.busyWithoutCode && status === 503 && code === undefined);
-      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)})${outcomeUnknown ? `. ${unknownText}` : ''}`, [], { ...info, outcomeUnknown, requestId: id.slice(0, 8) });
+      throw new AppError(status, `${fallback} (request ${id.slice(0, 8)}). ${outcomeUnknown ? unknownText : TRY_LATER}`, [], { ...info, outcomeUnknown, requestId: id.slice(0, 8) });
     }
     return data as T;
   }

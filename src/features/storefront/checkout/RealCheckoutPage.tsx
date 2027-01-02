@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { cartLoadError, type Cart } from '../../../domain/cart';
 import { checkoutView, rejectionTexts, watchCheckoutMs, type Checkout } from '../../../domain/checkout';
-import { afterRead, isStillOpen, type LostTry, type NewestRead, type Stage } from '../../../domain/checkoutStage';
+import { afterRead, isStillNew, isStillOpen, type LostTry, type NewestRead, type Stage } from '../../../domain/checkoutStage';
 import { useAsync, useWatch } from '../../../shared/lib/async';
 import { Link, Redirect } from '../../../shared/lib/router';
 import { useServices } from '../../../shared/lib/services';
@@ -38,19 +38,19 @@ function CheckoutFlow({ userId }: { userId: string }) {
   // The names of the shops, for an order whose cart has gone.
   const names = useRef(new Map<string, string>());
   const flow = { userId, setStage };
-  if (stage.step === 'waiting') return <Waiting {...flow} sent={stage.sent} earlier={stage.earlier} />;
-  if (stage.step === 'placed') return <Placed checkout={stage.checkout} earlier={stage.earlier} justNow names={names.current} />;
+  if (stage.step === 'waiting') return <Waiting {...flow} sent={stage.sent} earlier={stage.earlier} seenAt={stage.seenAt} />;
+  if (stage.step === 'placed') return <Placed checkout={stage.checkout} earlier={stage.earlier} isNew={stage.isNew} names={names.current} />;
   return <Open key={stage.round} {...flow} stage={stage} delivery={delivery} names={names.current} />;
 }
 
 function Open({ userId, setStage, stage, delivery, names }: Flow & { stage: Extract<Stage, { step: 'open' }>; delivery: DeliveryFormState; names: Map<string, string> }) {
   const services = useServices();
   const { decided } = stage;
-  const { data, error, loading, reload } = useAsync(async (): Promise<{ newest?: Checkout; cart: Cart }> => {
+  const { data, error, loading, reload } = useAsync(async (): Promise<{ newest?: Checkout; cart: Cart; at: number }> => {
     const newest = decided ?? (await services.checkout.newest(userId)); // before the cart: see checkoutView
     const cart = await services.cart.load(userId);
     cart.stores.forEach((s) => names.set(s.storeId, s.storeName));
-    return { newest, cart };
+    return { newest, cart, at: Date.now() };
   }, [services, userId, decided]);
 
   if (error)
@@ -63,13 +63,13 @@ function Open({ userId, setStage, stage, delivery, names }: Flow & { stage: Extr
       </Notice>
     );
   if (!data) return <Loading />;
-  const { newest, cart } = data;
-  const view = checkoutView(newest, cart, { followed: !!decided, triedAgain: stage.notice !== undefined });
+  const { newest, cart, at } = data;
+  const view = checkoutView(newest, cart, { followed: !!decided, triedAgain: stage.refusalIsOld });
   switch (view) {
     case 'waiting':
-      return <Waiting userId={userId} setStage={setStage} earlier={stage.round > 0} />;
+      return <Waiting userId={userId} setStage={setStage} earlier={stage.round > 0} seenAt={at} />;
     case 'placed':
-      return <Placed checkout={newest!} earlier={false} justNow={false} names={names} />;
+      return <Placed checkout={newest!} earlier={false} isNew={false} names={names} />;
     case 'empty':
       return <Redirect to="/cart" />;
     case 'rejected':
@@ -81,18 +81,22 @@ function Open({ userId, setStage, stage, delivery, names }: Flow & { stage: Extr
 const EARLIER = 'This order was started by an earlier try. The address and the phone number of that try count.';
 const LONG_MS = 2 * 60_000;
 
-function Waiting({ userId, setStage, sent, earlier }: Flow & { sent?: LostTry; earlier: boolean }) {
+function Waiting({ userId, setStage, sent, earlier, seenAt }: Flow & { sent?: LostTry; earlier: boolean; seenAt?: number }) {
   const { checkout } = useServices();
+  const lastSeen = useRef(seenAt);
   const [since] = useState(() => performance.now());
   const { data, error, refreshing, refresh } = useWatch<NewestRead>(
     async () => {
       const askedAt = performance.now();
-      return { newest: await checkout.newest(userId), askedAt };
+      return { newest: await checkout.newest(userId), askedAt, at: Date.now() };
     },
     { of: userId, waitMs: (read, watchedFor) => (read && !isStillOpen(read, sent) ? undefined : watchCheckoutMs(watchedFor)) },
   );
   useEffect(() => {
-    if (data) setStage((s) => afterRead(s, data, { sent, earlier }));
+    if (!data) return;
+    if (data.newest?.status === 'PLACING') lastSeen.current = data.at;
+    const seenAt = lastSeen.current;
+    setStage((s) => afterRead(s, data, { sent, earlier, seenAt }));
   }, [data, sent, earlier, setStage]);
   const known = data?.newest?.status === 'PLACING' || !sent;
   const long = data !== undefined && data.askedAt - since > LONG_MS;
@@ -115,9 +119,21 @@ function Waiting({ userId, setStage, sent, earlier }: Flow & { sent?: LostTry; e
   );
 }
 
-/** `justNow`: this page has waited for it. Else it can be days old, and the shop has decided. */
-function Placed({ checkout, earlier, justNow, names }: { checkout: Checkout; earlier: boolean; justNow: boolean; names: Map<string, string> }) {
+/** Also a result page left open must not call the order new the next day. */
+function useStaysNew(wasNew: boolean): boolean {
+  const [shownAt] = useState(() => Date.now());
+  const [isNew, setIsNew] = useState(wasNew);
+  useEffect(() => {
+    if (!isNew) return;
+    const timer = setInterval(() => setIsNew(isStillNew(shownAt, Date.now())), 5_000);
+    return () => clearInterval(timer);
+  }, [isNew, shownAt]);
+  return isNew;
+}
+
+function Placed({ checkout, earlier, isNew: wasNew, names }: { checkout: Checkout; earlier: boolean; isNew: boolean; names: Map<string, string> }) {
   const { cart } = useServices();
+  const isNew = useStaysNew(wasNew);
   useEffect(() => {
     void cart.refreshCount();
   }, [cart]);
@@ -125,7 +141,7 @@ function Placed({ checkout, earlier, justNow, names }: { checkout: Checkout; ear
   return (
     <div className="stack">
       <Told>
-        {justNow ? (
+        {isNew ? (
           <Notice tone="ok">
             <strong>{several ? `Your ${checkout.orders.length} orders were placed, one per shop.` : 'Your order was placed.'}</strong> {several ? 'Each shop' : 'The shop'} answers within 5 minutes. You pay in
             cash when it is delivered.
